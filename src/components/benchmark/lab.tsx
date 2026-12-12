@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Mascot } from "@/components/notebook/mascot";
 import { SemanticConsent } from "@/components/notebook/semantic-consent";
 import { cases, suites, type BenchmarkCase } from "@/benchmark/data";
+import { deepBenchmarkEngine, deepBenchmarkOperations } from "@/benchmark/deep";
 import { engineName } from "@/benchmark/presentation";
 import {
   runBenchmark,
@@ -29,10 +30,11 @@ import {
   type SemanticActivity,
 } from "@/lib/semantic-client";
 import { Popover } from "@base-ui/react/popover";
+import { Dialog } from "@base-ui/react/dialog";
 import { LabSelect } from "./select";
 import { BenchmarkResults } from "./results";
 
-type Selection = { cases: BenchmarkCase[]; mode: string; track: Track };
+type Selection = { cases: BenchmarkCase[]; mode: string; track: Track; deepOperations?: number };
 const baselineUrl = "/benchmark-wooden-notebook-v1.json";
 
 export function BenchmarkLab() {
@@ -99,9 +101,9 @@ export function BenchmarkLab() {
     setActivity(undefined);
     setError("");
     const adapters: Engine[] = [];
-    if (config.mode !== "semantic")
+    if (config.mode === "quick" || config.mode === "both")
       adapters.push({ id: "quick", check: (input) => evaluate(input).claims });
-    if (config.mode !== "quick") {
+    if (config.mode === "semantic" || config.mode === "both") {
       let worker: Worker | undefined;
       const activityUpdate = (value: SemanticActivity) => {
         if (!request.signal.aborted) setActivity(value);
@@ -145,6 +147,13 @@ export function BenchmarkLab() {
       });
     }
     try {
+      if (config.mode === "deep") {
+        const response = await fetch("/api/deep", { signal: request.signal, cache: "no-store" });
+        if (!response.ok || !(await response.json()).available)
+          throw new Error("Deep benchmarks require an enabled, loopback development server.");
+        const { DeepSession } = await import("@/deep/client");
+        adapters.push(deepBenchmarkEngine(new DeepSession(), "Browser + Gateway"));
+      }
       const result = await runBenchmark({
         cases: config.cases,
         engines: adapters,
@@ -158,7 +167,7 @@ export function BenchmarkLab() {
           runtime:
             config.mode === "quick"
               ? "Browser · JavaScript"
-              : "Browser · JavaScript + ONNX WASM",
+              : config.mode === "deep" ? "Browser · worker + AI Gateway" : "Browser · JavaScript + ONNX WASM",
           hardware: `${navigator.hardwareConcurrency || "Unknown"} reported logical cores · ${navigator.userAgent}`,
         },
       });
@@ -198,6 +207,15 @@ export function BenchmarkLab() {
     const config = { cases: runnable, mode, track };
     if (mode === "quick") {
       void execute(config, false);
+      return;
+    }
+    if (mode === "deep") {
+      try {
+        setPending({ ...config, deepOperations: deepBenchmarkOperations(config.cases, [config.track]) });
+        setError("");
+      } catch (failure) {
+        setError(failure instanceof Error ? failure.message : "This Deep sample exceeds the run limit.");
+      }
       return;
     }
     const request = new AbortController();
@@ -287,6 +305,7 @@ export function BenchmarkLab() {
             >
               <option value="quick">⚡ Quick</option>
               <option value="semantic">🧠 Semantic</option>
+              <option value="deep">🔬 Deep (local cloud)</option>
               <option value="both">Quick + Semantic</option>
             </LabSelect>
           </label>
@@ -483,7 +502,27 @@ export function BenchmarkLab() {
           </div>
         )}
       </section>
-      {pending && (
+      {pending?.mode === "deep" && (
+        <Dialog.Root open onOpenChange={(open) => { if (!open) setPending(undefined); }}>
+          <Dialog.Portal>
+            <Dialog.Backdrop className="semantic-backdrop" />
+            <Dialog.Popup className="semantic-dialog">
+              <Dialog.Title>Run a Deep sample?</Dialog.Title>
+              <Dialog.Description>
+                This sends the selected benchmark answers and document text to AI Gateway.
+                This run allows up to {pending.deepOperations} cloud operations and can use credits.
+              </Dialog.Description>
+              <div className="semantic-dialog-actions">
+                <Dialog.Close className="text-button">Cancel</Dialog.Close>
+                <Button type="button" className="primary-button" onClick={() => void execute(pending, false)}>
+                  Agree &amp; run
+                </Button>
+              </div>
+            </Dialog.Popup>
+          </Dialog.Portal>
+        </Dialog.Root>
+      )}
+      {pending && pending.mode !== "deep" && (
         <SemanticConsent
           onConfirm={() => void execute(pending, false)}
           onCancel={() => setPending(undefined)}
