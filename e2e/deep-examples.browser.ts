@@ -242,3 +242,54 @@ test("loads only the missing companion handbook and highlights both exact citati
   ).toBeVisible();
   expect(posts).toBe(1);
 });
+
+test("recovers a failed availability check without losing the prepared challenge", async ({
+  page,
+}) => {
+  let lookups = 0;
+  let inference = 0;
+  await page.route("**/api/deep", async (route) => {
+    if (route.request().method() !== "GET") {
+      inference++;
+      await route.abort();
+      return;
+    }
+    if (++lookups === 1) await route.fulfill({ status: 503 });
+    else await route.fulfill({ json: { available: true, state: "ready" } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: /Deep.*Cloud/ }).click();
+  await page.getByRole("button", { name: "Not now" }).click();
+  await expect(
+    page.getByRole("list", { name: "Attached sources" }).getByRole("listitem"),
+  ).toHaveCount(1);
+
+  const check = page.getByRole("button", { name: "Check claims" });
+  const answer = page.getByRole("textbox", { name: "AI answer" });
+  const originalAnswer = await answer.inputValue();
+  await expect(check).toBeDisabled();
+  await expect(check).toHaveAccessibleDescription(
+    "Couldn’t check Deep availability. Try again.",
+  );
+
+  await page.getByRole("button", { name: "Retry availability" }).click();
+  await expect(check).toBeEnabled();
+  await expect(answer).toHaveValue(originalAnswer);
+  await answer.fill(" ");
+  await expect(check).toBeDisabled();
+  await expect(check).toHaveAccessibleDescription(
+    "Enter an AI answer to check claims.",
+  );
+  await answer.fill("x".repeat(5_001));
+  await expect(check).toHaveAccessibleDescription(
+    "Shorten the AI answer to 5,000 characters or fewer.",
+  );
+  await answer.fill(originalAnswer);
+
+  await check.click();
+  await expect(
+    page.getByRole("button", { name: /Agree & continue/ }),
+  ).toBeVisible();
+  expect(lookups).toBe(2);
+  expect(inference).toBe(0);
+});
