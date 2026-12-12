@@ -49,8 +49,9 @@ function nonnegative(value: unknown) {
 export async function embedCloudflare(values: string[], signal: AbortSignal, reserve?: () => void) {
   const started = performance.now();
   let calls = 0;
+  let retryMs = 0;
   const usage = (reported?: NonNullable<Envelope["result"]>["usage"]): DeepUsage => ({
-    model: EMBEDDING_MODEL, provider: EMBEDDING_PROVIDER, operation: "embed", providerRequests: calls,
+    model: EMBEDDING_MODEL, provider: EMBEDDING_PROVIDER, operation: "embed", providerRequests: calls, retryMs,
     durationMs: performance.now() - started, inputTokens: nonnegative(reported?.prompt_tokens),
     outputTokens: null, costUsd: null, neurons: nonnegative(reported?.neurons),
   });
@@ -104,6 +105,7 @@ export async function embedCloudflare(values: string[], signal: AbortSignal, res
     }
     if (attempt >= 2 || !["rate", "temporary", "timeout"].includes(failure.kind) || (failure.retryAfter ?? 0) > 4) throw failure;
     const waitMs = Math.max((failure.retryAfter ?? 0) * 1_000, 300 * 2 ** attempt + Math.random() * 200);
+    retryMs += waitMs;
     await delay(waitMs, undefined, { signal });
   }
 }
