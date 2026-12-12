@@ -15,10 +15,10 @@ const question = "Can I borrow a bike?";
 const run = (answer: string) => evaluate({ reference, answer });
 
 it.each([
-  [match, "Everything matches!"],
-  [conflict, "Some claims need attention."],
-  [`${match} ${missing} ${conflict}`, "Some claims need attention."],
-  [missing, "We couldn’t find enough proof."],
+  [match, "Everything matches."],
+  [conflict, "This answer conflicts with the source."],
+  [`${match} ${missing} ${conflict}`, "Not everything matches."],
+  [missing, "Couldn’t find supporting evidence."],
   [uncertain, "More checking is needed."],
   [question, "No factual claims found."],
 ])("uses actual verdicts to summarize %s", (answer, heading) => {
