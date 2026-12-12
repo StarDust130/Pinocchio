@@ -1,8 +1,13 @@
 "use client";
 
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
+import { NotebookHeading } from "./notebook-heading";
 import {
   ArrowRight,
+  ArrowUpRight,
+  Bookmark,
+  MessageSquareText,
   ClipboardPaste,
   Copy,
   Eraser,
@@ -176,6 +181,9 @@ const clearResults = {
   notice: "",
 } as const satisfies Partial<NotebookState>;
 
+// Prevent edits to server-rendered examples before React owns the fields.
+const subscribeToHydration = () => () => {};
+
 export function Workspace({
   scenario,
   expectedOutcomes,
@@ -186,6 +194,11 @@ export function Workspace({
     deep: Record<string, ExpectedOutcome>;
   };
 }) {
+  const hydrated = useSyncExternalStore(
+    subscribeToHydration,
+    () => true,
+    () => false,
+  );
   const [mode, setMode] = useState<ActiveMode>("quick");
   const [notebooks, setNotebooks] = useState<Record<ActiveMode, NotebookState>>(
     () => ({
@@ -997,7 +1010,8 @@ export function Workspace({
   return (
     <main
       id="main"
-      className="notebook-main"
+      className="notebook-main playground"
+      data-mode={mode}
       onKeyDown={(event) => {
         if (
           !viewer &&
@@ -1011,23 +1025,24 @@ export function Workspace({
         }
       }}
     >
-      <section className="notebook-hero" aria-labelledby="hero-title">
-        <div className="hero-copy">
-          <h1 id="hero-title">Trust, but verify.</h1>
-          <p className="hero-description">
-            Check an AI answer against the sources you provide.
-          </p>
-        </div>
-        <div className="mascot-stage">
-          {mode === "deep" ? (
-            <Investigator>
-              <Mascot state={mood} scale={noseScale(report?.result)} />
-            </Investigator>
-          ) : (
+      <NotebookHeading
+        description={
+          <>
+            Check an AI answer against your sources.{" "}
+            <Link href={"/docs#" + mode}>
+              How it works <ArrowUpRight size={14} />
+            </Link>
+          </>
+        }
+      >
+        {mode === "deep" ? (
+          <Investigator>
             <Mascot state={mood} scale={noseScale(report?.result)} />
-          )}
-        </div>
-      </section>
+          </Investigator>
+        ) : (
+          <Mascot state={mood} scale={noseScale(report?.result)} />
+        )}
+      </NotebookHeading>
 
       <div className="notebook-toolbar">
         <div className="modes" role="group" aria-label="Evaluation modes">
@@ -1057,6 +1072,27 @@ export function Workspace({
           </button>
         </div>
         <div className="notebook-tools">
+          {(activeChallenge || example) && (
+            <p className="notebook-selection">
+              <Bookmark aria-hidden="true" size={14} />
+              <span>
+                {activeChallenge ? (
+                  <>
+                    <b>
+                      {
+                        deepExamples.find(
+                          ({ id }) => id === activeChallenge.documentIds[0],
+                        )?.label
+                      }
+                    </b>{" "}
+                    · {activeChallenge.title}
+                  </>
+                ) : (
+                  selectedExampleTitle(example)
+                )}
+              </span>
+            </p>
+          )}
           <ExampleLibrary
             mode={mode}
             expectedOutcomes={expectedOutcomes}
@@ -1085,24 +1121,6 @@ export function Workspace({
         </div>
       </div>
 
-      {(activeChallenge || example) && (
-        <p className="notebook-selection">
-          {activeChallenge ? (
-            <>
-              <b>
-                {
-                  deepExamples.find(
-                    ({ id }) => id === activeChallenge.documentIds[0],
-                  )?.label
-                }
-              </b>{" "}
-              · {activeChallenge.title}
-            </>
-          ) : (
-            selectedExampleTitle(example)
-          )}
-        </p>
-      )}
       {mode === "deep" && deepConsent && (
         <DeepConsent
           persistent={persistent}
@@ -1217,7 +1235,7 @@ export function Workspace({
               ? undefined
               : report?.result.claims[selected]?.verdict
           }
-          busy={busy}
+          busy={!hydrated || busy}
           progress={progress}
           onNotes={editReference}
           onView={setViewer}
@@ -1230,6 +1248,7 @@ export function Workspace({
           aria-labelledby="answer-title"
         >
           <div className="panel-title">
+            <MessageSquareText className="editor-icon" aria-hidden="true" />
             <div>
               <h2 id="answer-title">AI answer</h2>
               <p>Paste the answer you want to check.</p>
@@ -1276,7 +1295,7 @@ export function Workspace({
               <textarea
                 aria-label="AI answer"
                 className="text-sheet"
-                readOnly={busy}
+                readOnly={!hydrated || busy}
                 value={answer}
                 placeholder="Paste the answer you’d like Pinocchio to read…"
                 onChange={(event) => editAnswer(event.target.value)}
@@ -1442,6 +1461,9 @@ export function Workspace({
               ? "🔬 Deep uses Cloudflare for hybrid search and Gemini through Vercel AI Gateway for judgment."
               : "⚡ Quick checks clear facts with fast, deterministic rules."}
         </p>
+        <Link href="/docs#sources">
+          Source limits <ArrowUpRight size={14} />
+        </Link>
       </footer>
     </main>
   );
