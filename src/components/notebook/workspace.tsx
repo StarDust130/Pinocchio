@@ -1,10 +1,14 @@
 "use client";
 
-import { Popover } from "@base-ui/react/popover";
-import { Tabs } from "@base-ui/react/tabs";
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight } from "lucide-react";
-import { Copy } from "@/components/animate-ui/icons/copy";
+import {
+  ArrowRight,
+  ClipboardPaste,
+  Copy,
+  Eraser,
+  type LucideIcon,
+} from "lucide-react";
+import { Tooltip } from "@base-ui/react/tooltip";
 import { RotateCcw } from "@/components/animate-ui/icons/rotate-ccw";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +25,9 @@ import {
   type ReferenceDocument,
 } from "@/lib/documents";
 import { hasCachedSemanticModel, modelBytes } from "@/engine/semantic-model";
+import { DEEP_LIMITS } from "@/deep/contracts";
+import { deepExamples, type Challenge } from "@/deep/examples";
+import type { DeepSession, DeepStage } from "@/deep/client";
 import {
   createSemanticWorker,
   semanticRequest,
@@ -28,39 +35,62 @@ import {
 } from "@/lib/semantic-client";
 import examples from "../../../datasets/examples.json";
 import semanticExamples from "../../../datasets/semantic-examples.json";
-import semanticLabels from "../../../datasets/semantic-example-labels.json";
 import {
   AnnotatedAnswer,
   Findings,
   ResultSummary,
   type VerdictFilter,
 } from "./findings";
-import { Mascot, mascotState, noseScale } from "./mascot";
+import { Investigator, Mascot, mascotState, noseScale } from "./mascot";
 import { orderClaims } from "./result-view";
 import { SemanticConsent } from "./semantic-consent";
+import { DeepConsent, DeepSettings } from "./deep-consent";
+import { ExampleLibrary, selectedExampleTitle } from "./example-library";
 import { SourcePanel, type SourceAddress } from "./source-panel";
 
-const exampleNames: Record<string, string> = {
-  supported: "Fully supported",
-  unsupported: "Missing evidence",
-  mixed: "Mixed verdicts",
-};
 const initial = examples.find(({ id }) => id === "mixed") ?? examples[0];
-const groups = [...new Set(semanticExamples.map(({ group }) => group))];
-const libraryExamples = semanticExamples.map((item) => {
-  const labels: string[] = Object.values(
-    semanticLabels[item.id as keyof typeof semanticLabels],
-  );
-  const expected = labels.every((label) => label === "supported")
-    ? "✅ Supported"
-    : labels.includes("supported")
-      ? "🧐 Mixed"
-      : labels.includes("contradicted")
-        ? "❌ Contradicted"
-        : "🔍 Unsupported";
-  return { ...item, expected };
-});
 type ActiveMode = EvaluationResult["mode"];
+const evaluationTimestamp = () => performance.now();
+const deepPersistencePreference = "pinocchio-deep-remember";
+// Bump this key when what Deep sends or how it is processed changes.
+const deepCloudPreference = "pinocchio-deep-cloud-consent-v1";
+
+function AnswerAction({
+  label,
+  icon: Icon,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  icon: LucideIcon;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger
+        render={
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={label}
+            disabled={disabled}
+            onClick={onClick}
+          />
+        }
+      >
+        <Icon size={16} aria-hidden="true" />
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Positioner sideOffset={5} className="example-positioner">
+          <Tooltip.Popup className="answer-tooltip" role="tooltip">
+            {label}
+          </Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
 
 interface Report {
   result: EvaluationResult;
@@ -74,32 +104,105 @@ interface Report {
   }[];
 }
 
-export function Workspace({ scenario }: { scenario?: { answer: string; documents: ReferenceDocument[] } }) {
-  const [reference, setReference] = useState(scenario ? "" : initial.reference);
-  const [answer, setAnswer] = useState(scenario?.answer ?? initial.answer);
-  const [example, setExample] = useState(scenario ? "" : initial.id);
-  const [documents, setDocuments] = useState<ReferenceDocument[]>(scenario?.documents ?? []);
-  const [report, setReport] = useState<Report>();
-  const [selected, setSelected] = useState<number | null>(null);
-  const [filter, setFilter] = useState<VerdictFilter>("all");
-  const [preview, setPreview] = useState<SourceAddress | null>(
-    scenario?.documents[0] ? { sourceId: scenario.documents[0].id } : null,
+interface NotebookState {
+  reference: string;
+  presetReference?: string;
+  answer: string;
+  example: string;
+  documents: ReferenceDocument[];
+  report?: Report;
+  selected: number | null;
+  filter: VerdictFilter;
+  evidence?: Evidence;
+  showClaims: boolean;
+  challenge?: Challenge;
+  error: string;
+  notice: string;
+}
+
+function notebook(preset = true): NotebookState {
+  return {
+    reference: preset ? initial.reference : "",
+    presetReference: preset ? initial.reference : undefined,
+    answer: preset ? initial.answer : "",
+    example: preset ? initial.id : "",
+    documents: [],
+    selected: null,
+    filter: "all",
+    showClaims: false,
+    error: "",
+    notice: "",
+  };
+}
+
+const clearResults = {
+  report: undefined,
+  selected: null,
+  filter: "all",
+  evidence: undefined,
+  showClaims: false,
+  error: "",
+  notice: "",
+} as const satisfies Partial<NotebookState>;
+
+export function Workspace({
+  scenario,
+}: {
+  scenario?: { answer: string; documents: ReferenceDocument[] };
+}) {
+  const [mode, setMode] = useState<ActiveMode>("quick");
+  const [notebooks, setNotebooks] = useState<Record<ActiveMode, NotebookState>>(
+    () => ({
+      quick: scenario ? { ...notebook(false), ...scenario } : notebook(),
+      semantic: notebook(),
+      deep: notebook(false),
+    }),
   );
-  const [evidence, setEvidence] = useState<Evidence>();
+  const {
+    reference,
+    presetReference,
+    answer,
+    example,
+    documents,
+    report,
+    selected,
+    filter,
+    evidence,
+    showClaims,
+    challenge: activeChallenge,
+    error,
+    notice,
+  } = notebooks[mode];
+  const [viewer, setViewer] = useState<SourceAddress | null>(null);
   const [flashEvidence, setFlashEvidence] = useState<Evidence>();
   const [flashToken, setFlashToken] = useState(0);
-  const [showClaims, setShowClaims] = useState(false);
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [evaluating, setEvaluating] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [mode, setMode] = useState<ActiveMode>("quick");
   const [consent, setConsent] = useState(false);
+  const [deepConsent, setDeepConsent] = useState<
+    "welcome" | "evaluate" | "review"
+  >();
+  const [deepDismissed, setDeepDismissed] = useState(false);
+  const deepSeed = useRef<AbortController | true | null>(null);
+  const [cloudAllowed, setCloudAllowed] = useState(false);
+  const [deepState, setDeepState] = useState<
+    "disabled" | "configuration" | "ready" | "local-disabled" | "local-address"
+  >();
+  const [deepStage, setDeepStage] = useState<DeepStage>();
+  const [persistent, setPersistent] = useState(false);
+  const deepSession = useRef<DeepSession | null>(null);
   const [modelReady, setModelReady] = useState(false);
   const [activity, setActivity] = useState<SemanticActivity | null>(null);
   const worker = useRef<Worker | null>(null);
   const operation = useRef<AbortController | null>(null);
   const revision = useRef(0);
+
+  function update(change: Partial<NotebookState>, target = mode) {
+    setNotebooks((previous) => ({
+      ...previous,
+      [target]: { ...previous[target], ...change },
+    }));
+  }
 
   useEffect(
     () => () => {
@@ -107,18 +210,52 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
       operation.current = null;
       worker.current?.terminate();
       worker.current = null;
+      deepSession.current?.reset();
       revision.current++;
     },
     [],
   );
 
+  useEffect(() => {
+    if (mode !== "deep") return;
+    const request = new AbortController();
+    void import("@/deep/client")
+      .then(({ deepAvailability }) => deepAvailability(request.signal))
+      .then((state) => {
+        if (!request.signal.aborted) setDeepState(state);
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setDeepState("disabled");
+      });
+    return () => request.abort();
+  }, [mode]);
+
+  async function session() {
+    if (deepSession.current) return deepSession.current;
+    const { DeepSession } = await import("@/deep/client");
+    return (deepSession.current ??= new DeepSession());
+  }
+
   const sources = referenceSources(reference, documents);
   const referenceLength = textLength(sources);
+  const presetSuffix = presetReference && `\n\n${presetReference}`;
+  const manualReference =
+    reference === presetReference
+      ? ""
+      : presetSuffix && reference.endsWith(presetSuffix)
+        ? reference.slice(0, -presetSuffix.length)
+        : reference;
+  const referenceLimit =
+    mode === "deep" ? DEEP_LIMITS.characters : INPUT_LIMITS.reference;
+  const missingChallengeDocuments = activeChallenge?.documentIds.some(
+    (id) => !documents.some((item) => item.id === id),
+  );
   const busy = evaluating || !!progress;
   const canEvaluate =
     !!sources.length &&
     !!answer.trim() &&
-    referenceLength <= INPUT_LIMITS.reference &&
+    (mode !== "deep" || !missingChallengeDocuments) &&
+    referenceLength <= referenceLimit &&
     answer.length <= INPUT_LIMITS.answer;
   const mood = mascotState(
     busy,
@@ -127,50 +264,51 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
     report?.result,
   );
 
-  function invalidate() {
+  function invalidate(change: Partial<NotebookState> = {}, target = mode) {
     revision.current++;
-    setReport(undefined);
-    setSelected(null);
-    setFilter("all");
-    setEvidence(undefined);
-    setShowClaims(false);
-    setError("");
-    setNotice("");
+    setFlashEvidence(undefined);
+    update({ ...clearResults, ...change }, target);
   }
 
   function editReference(value: string) {
-    invalidate();
-    setExample("");
-    setReference(value);
+    invalidate({ reference: value, presetReference: undefined, example: "" });
   }
 
   function editAnswer(value: string) {
-    invalidate();
-    setExample("");
-    setAnswer(value);
+    invalidate({ answer: value });
   }
 
   function changeExample(id: string) {
-    const entry = (mode === "quick" ? examples : semanticExamples).find(
+    const entry = [...examples, ...semanticExamples].find(
       (item) => item.id === id,
     );
     if (!entry || operation.current) return;
-    invalidate();
-    setDocuments([]);
-    setPreview(null);
-    setExample(id);
-    setReference(entry.reference);
-    setAnswer(entry.answer);
+    const keepNotes = !!manualReference.trim();
+    invalidate({
+      reference: keepNotes
+        ? `${manualReference}\n\n${entry.reference}`
+        : entry.reference,
+      presetReference: entry.reference,
+      example: id,
+      answer: entry.answer,
+      challenge: undefined,
+      notice: keepNotes ? "Example loaded with your reference text." : "",
+    });
   }
 
   function cancel() {
-    operation.current?.abort();
+    if (!operation.current) return;
+    if (deepSeed.current === operation.current) deepSeed.current = true;
+    operation.current.abort();
     operation.current = null;
     setProgress(null);
     setEvaluating(false);
     setActivity(null);
+    setDeepStage(undefined);
+    if (mode === "deep")
+      deepSession.current?.retain(["notes", ...documents.map(({ id }) => id)]);
     if (evaluating && mode === "semantic") releaseModel();
-    setNotice("Operation cancelled.");
+    update({ notice: "Operation cancelled." });
   }
 
   function releaseModel() {
@@ -180,25 +318,46 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
   }
 
   function changeMode(next: ActiveMode) {
-    if (progress || next === mode) return;
+    if (next === mode) return;
+    const retrySeed =
+      deepSeed.current instanceof AbortController &&
+      deepSeed.current === operation.current;
     cancel();
-    invalidate();
+    if (retrySeed) deepSeed.current = null;
+    revision.current++;
+    setViewer(null);
+    setFlashEvidence(undefined);
     setMode(next);
     setConsent(false);
-    if (next === "semantic") {
-      if (worker.current && modelReady)
-        setNotice("👾 Semantic is ready. It checks meaning with a local model.");
-      else void loadModel(true);
+    setDeepConsent(undefined);
+    if (next === "semantic" && (!worker.current || !modelReady))
+      void loadModel(true, next);
+    if (next === "deep") {
+      const allowed = readCloudConsent();
+      setCloudAllowed(allowed);
+      try {
+        setPersistent(
+          localStorage.getItem(deepPersistencePreference) === "true",
+        );
+      } catch {}
+      if (!allowed && !deepDismissed) setDeepConsent("welcome");
+      const deep = notebooks.deep;
+      if (
+        !deepSeed.current &&
+        !deep.reference &&
+        !deep.answer &&
+        !deep.documents.length
+      )
+        void chooseChallenge();
     }
   }
 
-  async function loadModel(cacheOnly = false) {
+  async function loadModel(cacheOnly = false, target = mode) {
     if (operation.current) return;
     setConsent(false);
     const controller = new AbortController();
     operation.current = controller;
-    setError("");
-    setNotice("");
+    update({ error: "", notice: "" }, target);
     setEvaluating(true);
     setActivity({ type: "download", bytes: 0 });
     try {
@@ -221,7 +380,7 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
       );
       if (operation.current !== controller) return;
       setModelReady(true);
-      setNotice("🧠 Semantic is ready. It checks meaning with a local model.");
+      update({ notice: "Semantic is ready." }, target);
     } catch (failure) {
       if (operation.current === controller) {
         releaseModel();
@@ -229,10 +388,14 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
           setConsent(true);
           return;
         }
-        setError(
-          failure instanceof Error
-            ? failure.message
-            : "The local model could not load.",
+        update(
+          {
+            error:
+              failure instanceof Error
+                ? failure.message
+                : "The local model could not load.",
+          },
+          target,
         );
       }
     } finally {
@@ -246,13 +409,17 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
 
   function reset() {
     cancel();
-    invalidate();
-    setExample("");
-    setReference("");
-    setAnswer("");
-    setDocuments([]);
-    setPreview(null);
-    setNotice("Notebook cleared.");
+    invalidate({
+      ...notebook(false),
+      challenge: undefined,
+      notice: "Notebook cleared.",
+    });
+    if (mode === "deep") {
+      deepSeed.current = true;
+      deepSession.current?.reset();
+    }
+    setDeepConsent(undefined);
+    setViewer(null);
   }
 
   async function addFiles(files: File[], replacing?: string) {
@@ -260,10 +427,12 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
     const controller = new AbortController();
     operation.current = controller;
     setProgress({ name: files[0].name });
-    setError("");
-    setNotice("");
+    update({ error: "", notice: "" });
     try {
       const retained = documents.filter(({ id }) => id !== replacing);
+      const reusable = Object.entries(notebooks).flatMap(([owner, state]) =>
+        owner === mode ? [] : state.documents,
+      );
       const added = await importDocuments(
         files,
         retained,
@@ -272,24 +441,44 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
         (value) => {
           if (operation.current === controller) setProgress(value);
         },
+        mode === "deep",
+        reusable,
       );
+      if (mode === "deep") {
+        const prepared = await session();
+        for (const document of added) {
+          controller.signal.throwIfAborted();
+          setProgress({ name: document.name, stage: "Preparing" });
+          await prepared.prepare(
+            referenceSources("", [document]),
+            controller.signal,
+            persistent,
+          );
+        }
+      }
       if (operation.current !== controller) return;
-      invalidate();
-      setDocuments([...retained, ...added]);
-      setExample("");
-      setPreview({ sourceId: added[0].id, page: added[0].pages[0]?.number });
-      setNotice(
-        added.length === 1
-          ? `${added[0].name} is ready.`
-          : `${added.length} files are ready.`,
-      );
+      const nextDocuments = [...retained, ...added];
+      keepDeepDocuments(nextDocuments);
+      if (viewer?.sourceId === replacing) setViewer(null);
+      invalidate({
+        documents: nextDocuments,
+        challenge: activeChallenge?.documentIds.includes(replacing ?? "")
+          ? undefined
+          : activeChallenge,
+        notice:
+          added.length === 1
+            ? `${added[0].name} is ready.`
+            : `${added.length} files are ready.`,
+      });
     } catch (error) {
       if (operation.current === controller) {
-        setError(
-          error instanceof Error
-            ? error.message
-            : "The files could not be opened. Try adding them again.",
-        );
+        keepDeepDocuments(documents);
+        update({
+          error:
+            error instanceof Error
+              ? error.message
+              : "The files could not be opened. Try adding them again.",
+        });
       }
     } finally {
       if (operation.current === controller) {
@@ -299,27 +488,168 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
     }
   }
 
+  function keepDeepDocuments(remaining: ReferenceDocument[]) {
+    if (mode === "deep")
+      deepSession.current?.retain(["notes", ...remaining.map(({ id }) => id)]);
+  }
+
   function removeDocument(id: string) {
     if (operation.current) return;
-    invalidate();
-    setDocuments(documents.filter((item) => item.id !== id));
-    if (preview?.sourceId === id) setPreview(null);
-    setNotice("Source removed.");
+    const remaining = documents.filter((item) => item.id !== id);
+    keepDeepDocuments(remaining);
+    if (viewer?.sourceId === id) setViewer(null);
+    invalidate({
+      documents: remaining,
+      challenge: activeChallenge?.documentIds.includes(id)
+        ? undefined
+        : activeChallenge,
+      notice: "Source removed.",
+    });
+  }
+
+  async function chooseChallenge(item?: Challenge) {
+    const initial = item === undefined;
+    if (operation.current || (!initial && mode !== "deep")) return;
+    const existing = notebooks.deep.documents;
+    const notes = initial ? "" : manualReference;
+    const collection = initial
+      ? deepExamples[Math.floor(Math.random() * deepExamples.length)]
+      : undefined;
+    const needed = collection
+      ? [collection]
+      : deepExamples.filter(
+          ({ id }) =>
+            item?.documentIds.includes(id) &&
+            !existing.some((document) => document.id === id),
+        );
+
+    function apply(challenge: Challenge, documents = existing) {
+      invalidate(
+        {
+          documents,
+          challenge,
+          example: "",
+          answer: challenge.answer,
+          reference: notes,
+          presetReference: undefined,
+        },
+        "deep",
+      );
+    }
+
+    if (item && !needed.length) {
+      apply(item);
+      return;
+    }
+    if (
+      existing.length + needed.length > DEEP_LIMITS.documents ||
+      needed.reduce((sum, example) => sum + example.pages, 0) +
+        existing.reduce(
+          (sum, document) =>
+            sum + (document.kind === "pdf" ? document.pages.length : 0),
+          0,
+        ) >
+        DEEP_LIMITS.combinedPages
+    ) {
+      update(
+        {
+          error:
+            "Remove a source before adding this example. Deep supports five active documents and 300 PDF pages.",
+        },
+        "deep",
+      );
+      return;
+    }
+    const request = new AbortController();
+    operation.current = request;
+    if (initial) deepSeed.current = request;
+    setProgress({
+      name: needed.map(({ label }) => label).join(", "),
+      stage: "Loading",
+    });
+    update({ error: "", notice: "" }, "deep");
+    try {
+      const { loadExample, loadChallenges } =
+        await import("@/deep/load-example");
+      request.signal.throwIfAborted();
+      if (collection) {
+        // The starter uses one handbook. Cross-document challenges stay in the library.
+        const choices = (
+          await loadChallenges(collection, request.signal)
+        ).filter(
+          ({ documentIds }) =>
+            documentIds.length === 1 && documentIds[0] === collection.id,
+        );
+        item = choices[Math.floor(Math.random() * choices.length)];
+        if (!item)
+          throw new Error(
+            "No starter challenge is available. Choose an example from the library.",
+          );
+      }
+      if (!item) return;
+      const [loaded, prepared] = await Promise.all([
+        Promise.all(
+          needed.map((example) => loadExample(example, request.signal)),
+        ),
+        session(),
+      ]);
+      if (operation.current !== request) return;
+      const added = loaded.map(({ document }) => document);
+      const nextDocuments = [...existing, ...added];
+      if (
+        textLength(referenceSources(notes, nextDocuments)) >
+        DEEP_LIMITS.characters
+      )
+        throw new Error(
+          "The example would exceed Deep’s combined 600,000-character limit.",
+        );
+      if (
+        existing.some(({ fingerprint }) =>
+          added.some((document) => fingerprint === document.fingerprint),
+        )
+      )
+        throw new Error("This PDF is already in the notebook.");
+      for (const example of loaded)
+        prepared.useExample(example.sources, example.index);
+      apply(item, nextDocuments);
+    } catch (failure) {
+      if (operation.current === request)
+        update(
+          {
+            error:
+              failure instanceof Error
+                ? failure.message
+                : "The example could not be opened.",
+          },
+          "deep",
+        );
+    } finally {
+      if (operation.current === request) {
+        operation.current = null;
+        if (initial) deepSeed.current = true;
+        setProgress(null);
+      }
+    }
   }
 
   function selectClaim(result: EvaluationResult, index: number | null) {
     const next = index === null ? undefined : result.claims[index]?.evidence[0];
-    setSelected(index);
-    setEvidence(next);
+    update({ selected: index, evidence: next });
     setFlashEvidence(undefined);
-    if (next) setPreview({ sourceId: next.sourceId, page: next.page });
   }
 
   function inspectEvidence(next: Evidence) {
-    setEvidence(next);
+    const address = { sourceId: next.sourceId, page: next.page };
+    update({ evidence: next });
     setFlashEvidence(next);
     setFlashToken((token) => token + 1);
-    setPreview({ sourceId: next.sourceId, page: next.page });
+    if (
+      next.page !== undefined &&
+      documents.some(({ id, kind }) => id === next.sourceId && kind === "pdf")
+    ) {
+      setViewer(address);
+      return;
+    }
     requestAnimationFrame(() => {
       const preview = document.querySelector<HTMLElement>(
         "[data-source-preview]",
@@ -329,16 +659,24 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
     });
   }
 
-  async function run(requestedMode = mode) {
+  async function run(cloudConfirmed = false, remember = persistent) {
     if (!canEvaluate || operation.current) return;
-    const semanticWorker = requestedMode === "semantic" ? worker.current : null;
-    if (requestedMode === "semantic" && (!semanticWorker || !modelReady)) {
+    if (mode === "deep") {
+      if (deepState !== "ready") return;
+      if (!cloudConfirmed && !readCloudConsent()) {
+        setCloudAllowed(false);
+        setDeepConsent("evaluate");
+        return;
+      }
+    }
+    const semanticWorker = mode === "semantic" ? worker.current : null;
+    if (mode === "semantic" && (!semanticWorker || !modelReady)) {
       setConsent(true);
       return;
     }
     const controller = new AbortController();
     operation.current = controller;
-    invalidate();
+    update({ error: "", notice: "" });
     const startedRevision = revision.current;
     setEvaluating(true);
     try {
@@ -347,25 +685,39 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       );
       if (operation.current !== controller) return;
-      const start = performance.now();
-      const result = semanticWorker
-        ? await semanticRequest(
-            semanticWorker,
-            { type: "evaluate", input: { sources, answer } },
-            controller.signal,
-            (value) => {
-              if (operation.current === controller) setActivity(value);
-            },
-          )
-        : evaluate({ sources, answer });
+      const start = evaluationTimestamp();
+      const result =
+        mode === "deep"
+          ? await (
+              await session()
+            ).run(
+              { sources, answer },
+              {
+                signal: controller.signal,
+                persistent: remember,
+                stage: (stage) => {
+                  if (operation.current === controller) setDeepStage(stage);
+                },
+              },
+            )
+          : semanticWorker
+            ? await semanticRequest(
+                semanticWorker,
+                { type: "evaluate", input: { sources, answer } },
+                controller.signal,
+                (value) => {
+                  if (operation.current === controller) setActivity(value);
+                },
+              )
+            : evaluate({ sources, answer });
       if (
         !result ||
         operation.current !== controller ||
         revision.current !== startedRevision
       )
         return;
-      const duration = performance.now() - start;
-      setReport({
+      const duration = evaluationTimestamp() - start;
+      const snapshot: Report = {
         result,
         duration,
         answer,
@@ -390,8 +742,12 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
             })),
           })),
         ],
+      };
+      update({
+        report: snapshot,
+        showClaims: result.claims.length > 0,
+        filter: "all",
       });
-      setShowClaims(result.claims.length > 0);
       selectClaim(
         result,
         orderClaims(result.claims).find(
@@ -409,17 +765,19 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
     } catch (failure) {
       if (operation.current === controller) {
         if (semanticWorker) releaseModel();
-        setError(
-          semanticWorker && failure instanceof Error
-            ? failure.message
-            : "Quick could not evaluate these inputs. Check your sources and try again.",
-        );
+        update({
+          error:
+            (mode === "deep" || semanticWorker) && failure instanceof Error
+              ? failure.message
+              : "Quick could not evaluate these inputs. Check your sources and try again.",
+        });
       }
     } finally {
       if (operation.current === controller) {
         operation.current = null;
         setEvaluating(false);
         setActivity(null);
+        setDeepStage(undefined);
       }
     }
   }
@@ -431,27 +789,29 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
       const text = await navigator.clipboard.readText();
       if (current !== revision.current || operation.current) return;
       if (!text) {
-        setNotice("Your clipboard contains no text.");
+        update({ notice: "Your clipboard contains no text." });
         return;
       }
       editAnswer(text);
-      setNotice("Answer pasted.");
+      update({ notice: "Answer pasted." });
     } catch {
       if (current === revision.current)
-        setNotice(
-          "Clipboard access is blocked. Paste directly into the answer field.",
-        );
+        update({
+          notice:
+            "Clipboard access is blocked. Paste directly into the answer field.",
+        });
     }
   }
 
   async function copy(text: string, label: string) {
     try {
       await navigator.clipboard.writeText(text);
-      setNotice(`${label} copied.`);
+      update({ notice: `${label} copied.` });
     } catch {
-      setNotice(
-        "Clipboard access is blocked. Select and copy the text directly.",
-      );
+      update({
+        notice:
+          "Clipboard access is blocked. Select and copy the text directly.",
+      });
     }
   }
 
@@ -476,29 +836,43 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
     link.download = "pinocchio-report.json";
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setNotice("Report downloaded.");
+    update({ notice: "Report downloaded." });
   }
 
-  function renderExamples(
-    items: {
-      id: string;
-      title: string;
-      description: string;
-      expected: string;
-    }[],
-  ) {
-    return items.map(({ id, title, description, expected }) => (
-      <Popover.Close
-        key={id}
-        disabled={busy}
-        aria-pressed={example === id}
-        onClick={() => changeExample(id)}
-      >
-        <strong>{title}</strong>
-        <small>{expected}</small>
-        {description && <span>{description}</span>}
-      </Popover.Close>
-    ));
+  function readCloudConsent() {
+    try {
+      return localStorage.getItem(deepCloudPreference) === "accepted";
+    } catch {
+      return cloudAllowed;
+    }
+  }
+
+  function saveCloudConsent(allowed: boolean) {
+    setCloudAllowed(allowed);
+    try {
+      if (allowed) localStorage.setItem(deepCloudPreference, "accepted");
+      else localStorage.removeItem(deepCloudPreference);
+    } catch {}
+  }
+
+  function rememberDocuments(value: boolean) {
+    setPersistent(value);
+    try {
+      localStorage.setItem(deepPersistencePreference, String(value));
+    } catch {}
+  }
+
+  async function clearSavedDocuments() {
+    rememberDocuments(false);
+    try {
+      const { clearDeepCache } = await import("@/deep/cache");
+      await clearDeepCache();
+      update({ notice: "Saved documents cleared." });
+    } catch {
+      update({
+        error: "Saved documents could not be cleared in this browser.",
+      });
+    }
   }
 
   return (
@@ -506,7 +880,13 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
       id="main"
       className="notebook-main"
       onKeyDown={(event) => {
-        if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        if (
+          !viewer &&
+          !consent &&
+          !deepConsent &&
+          event.key === "Enter" &&
+          (event.ctrlKey || event.metaKey)
+        ) {
           event.preventDefault();
           void run();
         }
@@ -520,7 +900,13 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
           </p>
         </div>
         <div className="mascot-stage">
-          <Mascot state={mood} scale={noseScale(report?.result)} />
+          {mode === "deep" ? (
+            <Investigator>
+              <Mascot state={mood} scale={noseScale(report?.result)} />
+            </Investigator>
+          ) : (
+            <Mascot state={mood} scale={noseScale(report?.result)} />
+          )}
         </div>
       </section>
 
@@ -529,7 +915,6 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
           <button
             type="button"
             className={mode === "quick" ? "mode-current" : "mode-option"}
-            disabled={!!progress}
             aria-pressed={mode === "quick"}
             onClick={() => changeMode("quick")}
           >
@@ -538,79 +923,103 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
           <button
             type="button"
             className={mode === "semantic" ? "mode-current" : "mode-option"}
-            disabled={!!progress}
             aria-pressed={mode === "semantic"}
             onClick={() => changeMode("semantic")}
           >
-            <span aria-hidden="true">🧠</span> Semantic{" "}
-            <small>{modelReady ? "Ready" : "On device"}</small>
+            <span aria-hidden="true">🧠</span> Semantic <small>On device</small>
           </button>
-          <span
-            className="mode-upcoming"
-            title="Advanced verification · Coming later"
+          <button
+            type="button"
+            className={mode === "deep" ? "mode-current" : "mode-option"}
+            aria-pressed={mode === "deep"}
+            onClick={() => changeMode("deep")}
           >
-            <span aria-hidden="true">🔬</span> Deep <small>Soon</small>
-          </span>
+            <span aria-hidden="true">🔬</span> Deep <small>Cloud</small>
+          </button>
         </div>
-        <Popover.Root>
-          <Popover.Trigger className="example-library">
-            📚 Example library
-          </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Positioner
-              sideOffset={6}
-              align="end"
-              className="example-positioner"
-            >
-              <Popover.Popup
-                className="example-list"
-                aria-label="Example library"
-              >
-                <p className="example-caption">
-                  Expected outcomes · Synthetic examples
-                </p>
-                {mode === "quick" ? (
-                  renderExamples(
-                    examples.map(({ id }) => ({
-                      id,
-                      title: exampleNames[id],
-                      description: "",
-                      expected:
-                        id === "supported"
-                          ? "✅ Supported"
-                          : id === "unsupported"
-                            ? "🔍 Unsupported"
-                            : "🧐 Mixed",
-                    })),
-                  )
-                ) : (
-                  <Tabs.Root defaultValue={groups[0]}>
-                    <Tabs.List
-                      className="example-tabs"
-                      aria-label="Example category"
-                    >
-                      {groups.map((group) => (
-                        <Tabs.Tab key={group} value={group}>
-                          {group.split(" · ")[0]}
-                        </Tabs.Tab>
-                      ))}
-                    </Tabs.List>
-                    {groups.map((group) => (
-                      <Tabs.Panel key={group} value={group}>
-                        {renderExamples(
-                          libraryExamples.filter(
-                            (item) => item.group === group,
-                          ),
-                        )}
-                      </Tabs.Panel>
-                    ))}
-                  </Tabs.Root>
-                )}
-              </Popover.Popup>
-            </Popover.Positioner>
-          </Popover.Portal>
-        </Popover.Root>
+        <div className="notebook-tools">
+          <ExampleLibrary
+            mode={mode}
+            busy={busy}
+            example={example}
+            challenge={activeChallenge}
+            onExample={changeExample}
+            onChallenge={(item) => void chooseChallenge(item)}
+          />
+          {mode === "deep" && (
+            <DeepSettings
+              persistent={persistent}
+              allowed={cloudAllowed}
+              busy={busy}
+              onPersistence={rememberDocuments}
+              onClear={() => void clearSavedDocuments()}
+              onReview={() => setDeepConsent("review")}
+              onRevoke={() => {
+                cancel();
+                saveCloudConsent(false);
+                setDeepDismissed(false);
+                update({ notice: "Cloud consent revoked." });
+              }}
+            />
+          )}
+        </div>
       </div>
+
+      {(activeChallenge || example) && (
+        <p className="notebook-selection">
+          {activeChallenge ? (
+            <>
+              <b>
+                {
+                  deepExamples.find(
+                    ({ id }) => id === activeChallenge.documentIds[0],
+                  )?.label
+                }
+              </b>{" "}
+              · {activeChallenge.title}
+            </>
+          ) : (
+            selectedExampleTitle(example)
+          )}
+        </p>
+      )}
+      {mode === "deep" && deepState !== "ready" && (
+        <p className="deep-availability" role="status">
+          {deepState === "configuration"
+            ? "Set the Gateway key and use the allowlisted models in .env.local."
+            : deepState === "local-disabled"
+              ? "Set PINOCCHIO_HOSTED_ENABLED=true in .env.local and restart npm run dev."
+              : deepState === "local-address"
+                ? "Open the 127.0.0.1 URL printed by the development server."
+                : deepState === "disabled"
+                  ? "Cloud checks are disabled here. You can still explore examples."
+                  : "Checking cloud availability…"}
+        </p>
+      )}
+      {mode === "deep" && deepConsent && (
+        <DeepConsent
+          persistent={persistent}
+          onCancel={() => {
+            setDeepDismissed(true);
+            setDeepConsent(undefined);
+          }}
+          onConfirm={(remember) => {
+            rememberDocuments(remember);
+            setDeepDismissed(false);
+            saveCloudConsent(true);
+            setDeepConsent(undefined);
+            if (deepConsent === "evaluate") void run(true, remember);
+          }}
+        />
+      )}
+      {mode === "deep" && evaluating && (
+        <div className="semantic-activity">
+          <p role="status">{deepStage ?? "Starting Deep…"}</p>
+          <button type="button" className="text-button" onClick={cancel}>
+            Cancel Deep
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="workspace-error">
@@ -627,13 +1036,9 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
               <button
                 className="text-button"
                 type="button"
-                disabled={!canEvaluate}
-                onClick={() => {
-                  changeMode("quick");
-                  void run("quick");
-                }}
+                onClick={() => changeMode("quick")}
               >
-                Run Quick instead
+                Switch to Quick
               </button>
             </div>
           )}
@@ -677,19 +1082,15 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
           </button>
         </div>
       )}
-      {report && (
-        <ResultSummary
-          result={report.result}
-          duration={report.duration}
-          onDownload={() => download(report)}
-        />
-      )}
       <div className="notebook-spread">
         <SourcePanel
+          key={mode}
           notes={reference}
           length={referenceLength}
+          limit={referenceLimit}
+          deep={mode === "deep"}
           documents={documents}
-          view={preview}
+          viewer={viewer}
           evidence={evidence}
           flashEvidence={flashEvidence}
           flashToken={flashToken}
@@ -701,7 +1102,7 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
           busy={busy}
           progress={progress}
           onNotes={editReference}
-          onView={setPreview}
+          onView={setViewer}
           onRemove={removeDocument}
           onFiles={addFiles}
           onCancel={cancel}
@@ -715,97 +1116,95 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
               <h2 id="answer-title">AI answer</h2>
               <p>Paste the answer you want to check.</p>
             </div>
+            <div className="answer-actions">
+              <Tooltip.Provider delay={250}>
+                <AnswerAction
+                  label="Paste answer"
+                  icon={ClipboardPaste}
+                  disabled={busy}
+                  onClick={() => void paste()}
+                />
+                <AnswerAction
+                  label="Copy answer"
+                  icon={Copy}
+                  disabled={!answer}
+                  onClick={() => void copy(answer, "Answer")}
+                />
+                <AnswerAction
+                  label="Clear answer"
+                  icon={Eraser}
+                  disabled={busy || !answer}
+                  onClick={() => editAnswer("")}
+                />
+              </Tooltip.Provider>
+            </div>
           </div>
-          <div className="answer-tools">
+          <div className="notebook-page-body">
+            {showClaims && report ? (
+              <AnnotatedAnswer
+                answer={report.answer}
+                claims={report.result.claims}
+                selected={selected}
+                onSelect={(index) => {
+                  if (
+                    filter !== "all" &&
+                    report.result.claims[index].verdict !== filter
+                  )
+                    update({ filter: "all" });
+                  selectClaim(report.result, index);
+                }}
+              />
+            ) : (
+              <textarea
+                aria-label="AI answer"
+                className="text-sheet"
+                readOnly={busy}
+                value={answer}
+                placeholder="Paste the answer you’d like Pinocchio to read…"
+                onChange={(event) => editAnswer(event.target.value)}
+                aria-describedby="answer-limit"
+              />
+            )}
+            <div className="editor-footer">
+              <span
+                id="answer-limit"
+                className={
+                  answer.length > INPUT_LIMITS.answer ? "over-limit" : ""
+                }
+              >
+                {answer.length.toLocaleString("en-US")} / 5,000 chars
+              </span>
+              {showClaims && report && selected !== null && (
+                <a href={`#claim-${report.result.claims[selected].start}`}>
+                  Inspect selected claim{" "}
+                  <ArrowRight size={13} aria-hidden="true" />
+                </a>
+              )}
+            </div>
             {report?.result.claims.length ? (
-              <>
+              <div
+                className="answer-view"
+                role="group"
+                aria-label="Answer view"
+              >
                 <button
+                  type="button"
                   className="text-button notebook-tab"
                   aria-pressed={!showClaims}
-                  onClick={() => setShowClaims(false)}
+                  onClick={() => update({ showClaims: false })}
                 >
                   Edit
                 </button>
                 <button
+                  type="button"
                   className="text-button notebook-tab"
                   aria-pressed={showClaims}
-                  onClick={() => setShowClaims(true)}
+                  onClick={() => update({ showClaims: true })}
                 >
                   Claims
                 </button>
-              </>
+              </div>
             ) : null}
-            <div className="answer-actions">
-              <button
-                type="button"
-                className="text-button"
-                aria-label="Paste answer"
-                disabled={busy}
-                onClick={paste}
-              >
-                Paste
-              </button>
-              <button
-                type="button"
-                className="icon-button"
-                title="Copy answer"
-                aria-label="Copy answer"
-                disabled={!answer}
-                onClick={() => copy(answer, "Answer")}
-              >
-                <Copy size={16} animateOnHover animateOnTap />
-              </button>
-              <button
-                type="button"
-                className="text-button"
-                aria-label="Clear answer"
-                disabled={busy || !answer}
-                onClick={() => editAnswer("")}
-              >
-                Clear
-              </button>
-            </div>
-          </div>
-          {showClaims && report ? (
-            <AnnotatedAnswer
-              answer={report.answer}
-              claims={report.result.claims}
-              selected={selected}
-              onSelect={(index) => {
-                if (
-                  filter !== "all" &&
-                  report.result.claims[index].verdict !== filter
-                )
-                  setFilter("all");
-                selectClaim(report.result, index);
-              }}
-            />
-          ) : (
-            <textarea
-              aria-label="AI answer"
-              className="text-sheet"
-              readOnly={busy}
-              value={answer}
-              placeholder="Paste the answer you’d like Pinocchio to read…"
-              onChange={(event) => editAnswer(event.target.value)}
-              aria-describedby="answer-limit"
-            />
-          )}
-          <div className="editor-footer">
-            <span
-              id="answer-limit"
-              className={
-                answer.length > INPUT_LIMITS.answer ? "over-limit" : ""
-              }
-            >
-              {answer.length.toLocaleString("en-US")} / 5,000 chars
-            </span>
-            {showClaims && report && selected !== null && (
-              <a href={`#claim-${report.result.claims[selected].start}`}>
-                Inspect selected claim{" "}
-                <ArrowRight size={13} aria-hidden="true" />
-              </a>
-            )}
           </div>
         </section>
       </div>
@@ -823,7 +1222,9 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
           <Button
             type="button"
             className="primary-button"
-            disabled={busy || !canEvaluate}
+            disabled={
+              busy || !canEvaluate || (mode === "deep" && deepState !== "ready")
+            }
             onClick={() => void run()}
           >
             {evaluating ? (
@@ -850,6 +1251,13 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
             ? "Quick is checking the answer."
             : "")}
       </div>
+      {report && (
+        <ResultSummary
+          result={report.result}
+          duration={report.duration}
+          onDownload={() => download(report)}
+        />
+      )}
       {report ? (
         <Findings
           result={report.result}
@@ -858,7 +1266,7 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
           active={evidence}
           filter={filter}
           onFilter={(next) => {
-            setFilter(next);
+            update({ filter: next });
             if (
               next !== "all" &&
               selected !== null &&
@@ -875,7 +1283,7 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
       ) : !canEvaluate && !busy ? (
         <div className="empty-notes">
           <p>
-            {referenceLength > INPUT_LIMITS.reference ||
+            {referenceLength > referenceLimit ||
             answer.length > INPUT_LIMITS.answer
               ? "Shorten the text to fit the character limits."
               : "Add reference material and an answer to start checking claims."}
@@ -886,7 +1294,9 @@ export function Workspace({ scenario }: { scenario?: { answer: string; documents
         <p>
           {mode === "semantic"
             ? "🧠 Semantic checks meaning with a local model in your browser."
-            : "⚡ Quick checks clear facts with fast, deterministic rules."}
+            : mode === "deep"
+              ? "🔬 Deep checks claims against your sources through Vercel AI Gateway."
+              : "⚡ Quick checks clear facts with fast, deterministic rules."}
         </p>
       </footer>
     </main>
