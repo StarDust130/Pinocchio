@@ -101,21 +101,7 @@ Deep selects full-context judgment for small inputs and hybrid search for larger
 
 **Explain it yourself:** What is the difference between answer groundedness and evaluator accuracy? Why is false acceptance important? How do we avoid test leakage?
 
-## 🤖 Phase 6 — Agent Sandbox
-
-**Learn:** Live generation, offline/online evaluation and runtime guardrails.
-
-- [ ] Use real model output grounded in selected policies, via the server-side provider route.
-- [ ] Strict (source only), Balanced (normal policy-grounded support), Stress Test (deliberately induced errors, visibly labeled). No hardcoded answers disguised as live output.
-- [ ] Monitor: show response and then verdict. Guardrail: buffer candidate answer, evaluate before delivery, reject/review or regenerate once and re-evaluate; safe fallback if unresolved.
-- [ ] Show trace: source → candidate answer → evaluation → decision → final response. Debug candidate text stays visibly separate from delivered response.
-- [ ] Reuse existing API safety, user consent and local storage strategy. No extra chatbot platform or autonomous tools.
-
-**Done when:** a real question produces a real answer and fresh evaluation; the guardrail never delivers an unverified candidate as an approved response; provider failure is handled. Stress-test results are not normal hallucination rates.
-
-**Explain it yourself:** Why monitor asynchronously? Why buffer guardrail output? What happens if the judge is wrong or unavailable?
-
-## 🛡️ Phase 7 — Hardening, deployment and submission
+## 🛡️ Phase 6 — Hardening, deployment and submission
 
 **Learn:** Reproducible delivery and communicating trade-offs.
 
