@@ -173,9 +173,17 @@ test("runs the pinned model in the production worker and reopens its cache", asy
       winner: "entailment",
     },
     {
+      source: "Oxygen is released during photosynthesis.",
+      answer: "Photosynthesis releases oxygen.",
+      verdict: "supported",
+      winner: "entailment",
+    },
+    {
       source: "Staff can enter the lab only after completing safety training.",
       answer: "Staff can enter the lab.",
       verdict: "uncertain",
+      reason: /condition|unresolved/u,
+      investigated: true,
     },
     {
       source: "The booking deposit is 30 USD.",
@@ -218,6 +226,16 @@ test("runs the pinned model in the production worker and reopens its cache", asy
         start: 0,
         end: source.length,
       });
+      if (verdict === "supported") {
+        await expect(
+          page
+            .getByRole("list", { name: "Evaluated claims" })
+            .getByRole("button"),
+        ).toHaveAttribute("aria-expanded", "false");
+        await page
+          .getByRole("button", { name: `Matches: ${answer}`, exact: true })
+          .click();
+      }
       await expect(page.locator(".source-text mark")).toHaveText(source);
       await page.getByText("Technical details", { exact: true }).click();
       await expect(
@@ -229,7 +247,9 @@ test("runs the pinned model in the production worker and reopens its cache", asy
         scores,
       );
     } else {
-      expect(claim.verifiedBy).toBe("rules");
+      expect(claim.verifiedBy).toBe(
+        "investigated" in expected ? "nli" : "rules",
+      );
       if ("reason" in expected) expect(claim.reason).toMatch(expected.reason);
     }
   }
@@ -258,6 +278,7 @@ test("runs the pinned model in the production worker and reopens its cache", asy
       expect(facility.reference.slice(item.start, item.end)).toBe(item.quote);
   }
   await expect(page.getByText("2 of 4 claims verified.")).toBeVisible();
+  await expect(page.getByText("50% supported")).toBeVisible();
   await expect(page.locator(".source-text mark")).toHaveAttribute(
     "data-verdict",
     "contradicted",
