@@ -1,6 +1,7 @@
 import type {
   ClaimResult,
   DeepResult,
+  DeepUsage,
   EvaluationInput,
   Evidence,
   Span,
@@ -18,13 +19,27 @@ import {
 
 export const tracks = ["end-to-end", "atomic"] as const;
 export type Track = (typeof tracks)[number];
+type Context = {
+  runId: string;
+  resume: boolean;
+  cases: readonly BenchmarkCase[];
+  tracks: readonly Track[];
+  fingerprint: string;
+  environment: BenchmarkReport["environment"];
+};
 export type Engine = {
   id: string;
   model?: { id: string; revision: string; dtype: string; device: string };
-  setup?: (signal: AbortSignal) => Promise<void>;
+  concurrency?: 1 | 2;
+  policy?: (
+    cases: readonly BenchmarkCase[],
+    tracks: readonly Track[],
+  ) => Record<string, string | number | boolean>;
+  setup?: (signal: AbortSignal, context: Context) => Promise<void>;
   check: (
     input: EvaluationInput,
     signal: AbortSignal,
+    onFailureUsage?: (usage: DeepUsage[]) => void,
   ) => ClaimResult[] | DeepResult | Promise<ClaimResult[] | DeepResult>;
   close?: () => void | Promise<void>;
 };
@@ -44,6 +59,8 @@ export type CaseRun = {
   unresolved: number;
   samplesMs: number[];
   errors: string[];
+  failedUsage?: DeepUsage[];
+  queueMs?: number;
   deepChecks?: Omit<DeepResult, "claims">[];
 };
 type EngineRun = {
@@ -56,7 +73,14 @@ type EngineRun = {
   categories: Record<string, ReturnType<typeof summarize>>;
 };
 export type BenchmarkReport = {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
+  runId?: string;
+  checkpointHash?: string;
+  scoringVersion?: string;
+  wallMs?: number;
+  pauseUntil?: number;
+  attempts?: number;
+  policies?: Record<string, ReturnType<NonNullable<Engine["policy"]>>>;
   dataset: { version: string; fingerprint: string; caseIds: string[] };
   environment: { engineVersion: string; runtime: string; hardware?: string };
   startedAt: string;
@@ -67,6 +91,11 @@ export type Progress = {
   engine: string;
   track: Track;
   phase: "setup" | "case";
+  claimsCompleted?: number;
+  claimsTotal?: number;
+  gatewayRequests?: number;
+  cloudflareRequests?: number;
+  retryAt?: number;
   completed: number;
   total: number;
   title?: string;
@@ -114,7 +143,10 @@ export function claimRow(
   absent: Outcome = "missing",
   retrieved?: DeepResult["retrieval"]["ranges"],
 ): ClaimRow {
-  const technicalFailure = actual?.verifiedBy === "judge" && actual.status && actual.status !== "insufficient-coverage";
+  const technicalFailure =
+    actual?.verifiedBy === "judge" &&
+    actual.status &&
+    actual.status !== "insufficient-coverage";
   if (technicalFailure) {
     absent = "error";
     actual = undefined;
@@ -129,13 +161,13 @@ export function claimRow(
       retrieved && gold.evidence.length
         ? gold.evidence.every((entry) => covers(retrieved, entry))
         : gold.evidence.length && assessed?.length
-        ? gold.evidence.every((entry) =>
-            covers(
-              assessed.flatMap(({ evidence }) => evidence),
-              entry,
-            ),
-          )
-        : undefined,
+          ? gold.evidence.every((entry) =>
+              covers(
+                assessed.flatMap(({ evidence }) => evidence),
+                entry,
+              ),
+            )
+          : undefined,
     finalEvidence: gold.evidence.length
       ? actual?.verdict === gold.verdict &&
         gold.evidence.every((entry) => covers(actual.evidence, entry)) &&
@@ -197,27 +229,74 @@ export function summarize(cases: readonly CaseRun[], track: Track) {
     ({ finalEvidence }) => finalEvidence !== undefined,
   );
   const deepChecks = cases.flatMap(({ deepChecks }) => deepChecks ?? []);
-  const deepUsage = deepChecks.flatMap(({ usage, retrieval }) => [...usage, ...retrieval.preparationUsage]);
-  const deep = deepChecks.length ? {
-    checks: deepChecks.length,
-    gatewayRequests: deepUsage.reduce((n, { providerRequests }) => n + providerRequests, 0),
-    knownCostUsd: deepUsage.reduce((n, { costUsd }) => n + (costUsd ?? 0), 0),
-    unknownCostOperations: deepUsage.filter(({ costUsd }) => costUsd === null).length,
-    knownInputTokens: deepUsage.reduce((n, { inputTokens }) => n + (inputTokens ?? 0), 0),
-    knownOutputTokens: deepUsage.reduce((n, { outputTokens }) => n + (outputTokens ?? 0), 0),
-    preparationSamplesMs: deepChecks.map(({ retrieval }) => retrieval.preparationMs).filter((value) => value > 0),
-    decisions: {
-      accept: deepChecks.filter(({ decision }) => decision === "accept").length,
-      reject: deepChecks.filter(({ decision }) => decision === "reject").length,
-      review: deepChecks.filter(({ decision }) => decision === "review").length,
-    },
-    extraApprovals,
-  } : undefined;
+  const deepUsage = [
+    ...deepChecks.flatMap(({ usage, retrieval }) => [
+      ...usage,
+      ...retrieval.preparationUsage,
+    ]),
+    ...cases.flatMap((item) => item.failedUsage ?? []),
+  ];
+  const cloudflare = deepUsage.filter(
+    (item) => item.provider === "cloudflare" || item.operation === "embed",
+  );
+  const gateway = deepUsage.filter((item) => !cloudflare.includes(item));
+  const requests = (items: DeepUsage[]) =>
+    items.reduce((n, item) => n + item.providerRequests, 0);
+  const deep =
+    deepChecks.length || deepUsage.length
+      ? {
+          checks: deepChecks.length,
+          gatewayRequests: requests(gateway),
+          cloudflareRequests: requests(cloudflare),
+          knownNeurons: cloudflare.reduce(
+            (n, item) => n + (item.neurons ?? 0),
+            0,
+          ),
+          retryMs: deepUsage.reduce((n, item) => n + (item.retryMs ?? 0), 0),
+          unknownAttempts: deepUsage.reduce(
+            (n, item) =>
+              n +
+              Math.max(
+                0,
+                item.providerRequests - (item.costUsd === null ? 0 : 1),
+              ),
+            0,
+          ),
+          knownCostUsd: deepUsage.reduce(
+            (n, { costUsd }) => n + (costUsd ?? 0),
+            0,
+          ),
+          unknownCostOperations: deepUsage.filter(
+            ({ costUsd }) => costUsd === null,
+          ).length,
+          knownInputTokens: deepUsage.reduce(
+            (n, { inputTokens }) => n + (inputTokens ?? 0),
+            0,
+          ),
+          knownOutputTokens: deepUsage.reduce(
+            (n, { outputTokens }) => n + (outputTokens ?? 0),
+            0,
+          ),
+          preparationSamplesMs: deepChecks
+            .map(({ retrieval }) => retrieval.preparationMs)
+            .filter((value) => value > 0),
+          decisions: {
+            accept: deepChecks.filter(({ decision }) => decision === "accept")
+              .length,
+            reject: deepChecks.filter(({ decision }) => decision === "reject")
+              .length,
+            review: deepChecks.filter(({ decision }) => decision === "review")
+              .length,
+          },
+          extraApprovals,
+        }
+      : undefined;
   return {
     total,
     correct,
     accuracy: ratio(correct, total),
     falseApprovals,
+    extraApprovals,
     falseApprovalRate: ratio(falseApprovals, total - supported),
     falseContradictions,
     falseContradictionRate: ratio(falseContradictions, total - contradicted),
@@ -285,6 +364,118 @@ function emptyCase(item: BenchmarkCase, outcome: Outcome = "not-run"): CaseRun {
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
+function aggregate(results: CaseRun[], track: Track) {
+  const tags = new Set(results.flatMap(({ categories }) => categories));
+  return {
+    metrics: summarize(results, track),
+    categories: Object.fromEntries(
+      Array.from(tags, (tag) => [
+        tag,
+        summarize(
+          results.filter((item) => item.categories.includes(tag)),
+          track,
+        ),
+      ]),
+    ),
+  };
+}
+
+async function digest(report: BenchmarkReport) {
+  const bytes = new TextEncoder().encode(
+    JSON.stringify({ ...report, checkpointHash: undefined }),
+  );
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hash), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+function validatePrediction(
+  item: BenchmarkCase,
+  answer: string,
+  claim: ClaimResult,
+) {
+  const evidence =
+    claim.verifiedBy === "nli"
+      ? [
+          ...claim.evidence,
+          ...claim.assessments.flatMap((item) => item.evidence),
+        ]
+      : claim.evidence;
+  if (
+    !verdicts.includes(claim.verdict) ||
+    !validSlice(answer, claim, claim.text) ||
+    evidence.some((entry) => !validEvidence(item.sources, entry))
+  )
+    throw new Error("Engine returned an invalid verdict or span.");
+}
+
+async function validateResume(
+  previous: BenchmarkReport,
+  expected: BenchmarkReport,
+) {
+  const same = (a: unknown, b: unknown) =>
+    JSON.stringify(a) === JSON.stringify(b);
+  const invalid = new Error(
+    "Incompatible or damaged benchmark checkpoint. Start a fresh run.",
+  );
+  if (
+    previous.schemaVersion !== 2 ||
+    previous.status === "completed" ||
+    !previous.runId ||
+    previous.checkpointHash !== (await digest(previous)) ||
+    !same(previous.dataset, expected.dataset) ||
+    !same(previous.environment, expected.environment) ||
+    !same(previous.policies, expected.policies) ||
+    previous.scoringVersion !== expected.scoringVersion ||
+    previous.runs.length !== expected.runs.length
+  )
+    throw invalid;
+  if ((previous.attempts ?? 0) >= 6)
+    throw new Error("This checkpoint reached its five-resume limit.");
+  if (previous.pauseUntil && previous.pauseUntil > Date.now())
+    throw new Error(
+      "Deep is cooling down. Resume after " +
+        new Date(previous.pauseUntil).toLocaleTimeString() +
+        ".",
+    );
+  for (const [i, run] of previous.runs.entries()) {
+    const spec = expected.runs[i];
+    if (
+      run.engine !== spec.engine ||
+      run.track !== spec.track ||
+      !same(run.model, spec.model) ||
+      run.cases.length !== spec.cases.length
+    )
+      throw invalid;
+    for (const [j, item] of run.cases.entries()) {
+      const original = spec.cases[j];
+      if (
+        item.id !== original.id ||
+        !same(item.categories, original.categories) ||
+        !same(
+          item.claims.map((row) => row.gold),
+          original.claims.map((row) => row.gold),
+        ) ||
+        !Array.isArray(item.samplesMs) ||
+        !item.samplesMs.every((n) => Number.isFinite(n) && n >= 0) ||
+        !Array.isArray(item.errors) ||
+        !Array.isArray(item.extra) ||
+        !item.claims.every(
+          (row) =>
+            ["not-run", "error", "missing", "predicted"].includes(
+              row.outcome,
+            ) && !!row.actual === (row.outcome === "predicted"),
+        )
+      )
+        throw invalid;
+    }
+  }
+}
+
+const pending = (row: ClaimRow) =>
+  row.outcome === "not-run" || row.outcome === "error";
+
 export async function runBenchmark(options: {
   cases: readonly BenchmarkCase[];
   engines: readonly Engine[];
@@ -293,184 +484,282 @@ export async function runBenchmark(options: {
   signal?: AbortSignal;
   progress?: (value: Progress) => void;
   yieldControl?: () => Promise<void>;
+  resume?: BenchmarkReport;
+  checkpoint?: (report: BenchmarkReport) => void | Promise<void>;
 }): Promise<BenchmarkReport> {
-  const { cases, engines, tracks, environment, progress, yieldControl } =
-    options;
+  const { cases, engines, tracks, environment, progress, resume } = options;
   validateCases(cases);
   if (
+    !cases.length ||
     !engines.length ||
     !tracks.length ||
     new Set(engines.map(({ id }) => id)).size !== engines.length ||
     new Set(tracks).size !== tracks.length
   )
     throw new Error("Select distinct engines and evaluation tracks.");
-  const signal = options.signal ?? new AbortController().signal;
-  const startedAt = new Date().toISOString();
+  const start = performance.now();
+  const deadline = AbortSignal.timeout(15 * 60_000);
+  const signal = options.signal
+    ? AbortSignal.any([deadline, options.signal])
+    : deadline;
+  const runId = resume?.runId ?? crypto.randomUUID();
   const hash = await fingerprint(cases);
-  const runs: EngineRun[] = [];
-  let failed = false;
-  let completed = 0;
-  const total = engines.length * tracks.length * cases.length;
-  for (const engine of engines) {
-    let setupMs: number | null = null;
-    let setupError: string | undefined;
-    try {
-      if (!signal.aborted && engine.setup && cases.length) {
-        progress?.({
-          engine: engine.id,
-          track: tracks[0],
-          phase: "setup",
-          completed,
-          total,
-        });
-        const start = performance.now();
-        await engine.setup(signal);
-        setupMs = performance.now() - start;
-      }
-    } catch (error) {
-      setupError = errorMessage(error);
-    }
-    try {
-      for (const track of tracks) {
-        const results: CaseRun[] = [];
-        for (const item of cases) {
-          const result = emptyCase(item);
-          results.push(result);
-          if (signal.aborted) continue;
-          if (setupError !== undefined) {
-            result.errors.push(setupError);
-            result.claims = emptyCase(item, "error").claims;
-            failed = true;
-            continue;
-          }
-          progress?.({
-            engine: engine.id,
-            track,
-            phase: "case",
-            completed,
-            total,
-            title: item.title,
-          });
-          await yieldControl?.();
-          async function check(answer: string, atomic?: true) {
-            signal.throwIfAborted();
-            const start = performance.now();
-            const output = await engine.check(
-              { sources: item.sources, answer, atomic },
-              signal,
-            );
-            const elapsed = performance.now() - start;
-            signal.throwIfAborted();
-            const deep = Array.isArray(output) ? undefined : output;
-            const claims = Array.isArray(output) ? output : output.claims;
-            for (const claim of claims) {
-              const evidence =
-                claim.verifiedBy === "nli"
-                  ? [
-                      ...claim.evidence,
-                      ...claim.assessments.flatMap((item) => item.evidence),
-                    ]
-                  : claim.evidence;
-              if (
-                !verdicts.includes(claim.verdict) ||
-                !validSlice(answer, claim, claim.text) ||
-                evidence.some((entry) => !validEvidence(item.sources, entry))
-              )
-                throw new Error("Engine returned an invalid verdict or span.");
-            }
-            if (atomic && claims.length > 1)
-              throw new Error("Atomic check returned multiple claims.");
-            if (deep) {
-              const { claims: _claims, ...details } = deep;
-              void _claims;
-              (result.deepChecks ??= []).push(details);
-            }
-            result.samplesMs.push(Math.max(0, elapsed - (deep?.retrieval.preparationMs ?? 0)));
-            return { claims, retrieved: deep?.retrieval.ranges };
-          }
-          function recordError(error: unknown) {
-            if (signal.aborted) return;
-            failed = true;
-            result.errors.push(errorMessage(error));
-          }
-          if (track === "atomic") {
-            for (const [index, gold] of item.claims.entries()) {
-              if (signal.aborted) break;
-              try {
-                const { claims: [actual], retrieved } = await check(gold.standalone, true);
-                if (
-                  actual &&
-                  (actual.start !== 0 || actual.end !== gold.standalone.length)
-                )
-                  throw new Error(
-                    "Atomic prediction does not cover the standalone claim.",
-                  );
-                result.claims[index] = claimRow(gold, actual, "missing", retrieved);
-              } catch (error) {
-                recordError(error);
-                if (!signal.aborted)
-                  result.claims[index] = claimRow(gold, undefined, "error");
-              }
-            }
-          } else {
-            try {
-              const { claims: predictions, retrieved } = await check(item.answer);
-              const { matched, extra } = matchClaims(
-                item.answer,
-                item.claims,
-                predictions,
-              );
-              result.claims = item.claims.map((gold) =>
-                claimRow(gold, matched.get(gold.id), "missing", retrieved),
-              );
-              result.extra = extra;
-              result.unresolved = predictions.filter(
-                (claim) => claim.ruleId === "compound-claim" ||
-                  (claim.verifiedBy === "judge" && claim.unresolved),
-              ).length;
-            } catch (error) {
-              recordError(error);
-              if (!signal.aborted)
-                result.claims = emptyCase(item, "error").claims;
-            }
-          }
-          if (!signal.aborted) completed++;
-        }
-        const categories = [
-          ...new Set(cases.flatMap(({ categories }) => categories)),
-        ];
-        runs.push({
+  const report: BenchmarkReport = {
+    schemaVersion: 2,
+    scoringVersion: "strict-v1",
+    runId,
+    dataset: {
+      version: datasetVersion,
+      fingerprint: hash,
+      caseIds: cases.map((item) => item.id),
+    },
+    environment,
+    startedAt: resume?.startedAt ?? new Date().toISOString(),
+    policies: Object.fromEntries(
+      engines.map((engine) => [
+        engine.id,
+        engine.policy?.(cases, tracks) ?? { concurrency: 1 },
+      ]),
+    ),
+    attempts: (resume?.attempts ?? 0) + 1,
+    status: "cancelled",
+    runs: engines.flatMap((engine) =>
+      tracks.map((track) => {
+        const results = cases.map((item) => emptyCase(item));
+        return {
           engine: engine.id,
           track,
           model: engine.model,
-          setupMs,
+          setupMs: null,
           cases: results,
-          metrics: summarize(results, track),
-          categories: Object.fromEntries(
-            categories.map((tag) => [
-              tag,
-              summarize(
-                results.filter((item) => item.categories.includes(tag)),
-                track,
-              ),
-            ]),
+          ...aggregate(results, track),
+        };
+      }),
+    ),
+  };
+  if (resume) {
+    await validateResume(resume, report);
+    report.runs = structuredClone(resume.runs);
+  }
+  let stopped = false;
+  let failure = false;
+  const total = report.runs.length * cases.length;
+  let completed = report.runs
+    .flatMap((run) => run.cases)
+    .filter((item) => !item.claims.some(pending)).length;
+  function emit(run: EngineRun, title?: string) {
+    const rows = run.cases.flatMap((item) => item.claims);
+    progress?.({
+      engine: run.engine,
+      track: run.track,
+      completed,
+      total,
+      title,
+      phase: title ? "case" : "setup",
+      claimsCompleted: rows.filter((row) => !pending(row)).length,
+      claimsTotal: rows.length,
+      gatewayRequests: run.metrics.deep?.gatewayRequests,
+      cloudflareRequests: run.metrics.deep?.cloudflareRequests,
+      retryAt: report.pauseUntil,
+    });
+  }
+  function refresh(run: EngineRun) {
+    Object.assign(run, aggregate(run.cases, run.track));
+    report.wallMs = (resume?.wallMs ?? 0) + performance.now() - start;
+  }
+  // Serialize writes so a slow digest or disk write cannot replace a newer checkpoint.
+  let writes = Promise.resolve();
+  function save(run: EngineRun) {
+    refresh(run);
+    if (!options.checkpoint) return;
+    const copy = structuredClone(report);
+    writes = writes.then(async () => {
+      copy.checkpointHash = await digest(copy);
+      await options.checkpoint?.(copy);
+    });
+    return writes;
+  }
+  function stopOnCloudFailure(error: unknown) {
+    stopped = true;
+    const seconds =
+      error && typeof error === "object" && "retryAfter" in error
+        ? Number(error.retryAfter)
+        : 0;
+    if (Number.isFinite(seconds) && seconds > 0)
+      report.pauseUntil = Math.max(
+        report.pauseUntil ?? 0,
+        Date.now() + seconds * 1000,
+      );
+  }
+  for (const engine of engines) {
+    const runs = report.runs.filter((run) => run.engine === engine.id);
+    if (
+      signal.aborted ||
+      stopped ||
+      !runs.some((run) => run.cases.some((item) => item.claims.some(pending)))
+    )
+      continue;
+    try {
+      if (engine.setup) {
+        emit(runs[0]);
+        const setupStart = performance.now();
+        try {
+          await engine.setup(signal, {
+            runId,
+            resume: !!resume && runs[0].setupMs !== null,
+            cases,
+            tracks,
+            fingerprint: hash,
+            environment,
+          });
+          for (const run of runs)
+            run.setupMs = (run.setupMs ?? 0) + performance.now() - setupStart;
+        } catch (error) {
+          if (signal.aborted) continue;
+          failure = true;
+          if (engine.id === "deep") stopOnCloudFailure(error);
+          for (const run of runs) {
+            const first = run.cases.find((item) => item.claims.some(pending));
+            first?.errors.push(errorMessage(error));
+            refresh(run);
+          }
+          continue;
+        }
+      }
+      for (const run of runs) {
+        const { track } = run;
+        await save(run);
+        const queued = performance.now();
+        let next = 0;
+        async function worker() {
+          while (!signal.aborted && !stopped && next < cases.length) {
+            const i = next++;
+            const item = cases[i],
+              result = run.cases[i];
+            if (!result.claims.some(pending)) continue;
+            result.queueMs = (result.queueMs ?? 0) + performance.now() - queued;
+            emit(run, item.title);
+            await options.yieldControl?.();
+            const units = track === "atomic" ? item.claims.length : 1;
+            for (let j = 0; j < units; j++) {
+              if (signal.aborted || stopped) break;
+              const atomic = track === "atomic" ? true : undefined;
+              if (atomic && !pending(result.claims[j])) continue;
+              const answer = atomic ? item.claims[j].standalone : item.answer;
+              const started = performance.now();
+              try {
+                const output = await engine.check(
+                  { sources: item.sources, answer, atomic },
+                  signal,
+                  (usage) => {
+                    if (usage.length)
+                      (result.failedUsage ??= []).push(...usage);
+                  },
+                );
+                const deep = Array.isArray(output) ? undefined : output;
+                const claims = Array.isArray(output) ? output : output.claims;
+                if (signal.aborted) {
+                  if (deep)
+                    (result.failedUsage ??= []).push(
+                      ...deep.usage,
+                      ...deep.retrieval.preparationUsage,
+                    );
+                  break;
+                }
+                for (const claim of claims)
+                  validatePrediction(item, answer, claim);
+                const retrieved = deep?.retrieval.ranges;
+                if (atomic) {
+                  const [actual] = claims;
+                  if (
+                    claims.length > 1 ||
+                    (actual &&
+                      (actual.start !== 0 || actual.end !== answer.length))
+                  )
+                    throw new Error(
+                      "Atomic prediction does not cover the standalone claim.",
+                    );
+                  result.claims[j] = claimRow(
+                    item.claims[j],
+                    actual,
+                    "missing",
+                    retrieved,
+                  );
+                } else {
+                  const { matched, extra } = matchClaims(
+                    answer,
+                    item.claims,
+                    claims,
+                  );
+                  result.claims = item.claims.map((gold) =>
+                    claimRow(gold, matched.get(gold.id), "missing", retrieved),
+                  );
+                  result.extra = extra;
+                  result.unresolved = claims.filter(
+                    (claim) =>
+                      claim.ruleId === "compound-claim" ||
+                      (claim.verifiedBy === "judge" && claim.unresolved),
+                  ).length;
+                }
+                if (deep) {
+                  const { claims: unused, ...details } = deep;
+                  void unused;
+                  (result.deepChecks ??= []).push(details);
+                }
+                const elapsed =
+                  performance.now() -
+                  started -
+                  (deep?.retrieval.preparationMs ?? 0);
+                result.samplesMs.push(Math.max(0, elapsed));
+              } catch (error) {
+                if (signal.aborted) break;
+                failure = true;
+                result.errors.push(errorMessage(error));
+                if (engine.id === "deep") stopOnCloudFailure(error);
+                if (atomic)
+                  result.claims[j] = claimRow(
+                    item.claims[j],
+                    undefined,
+                    "error",
+                  );
+                else result.claims = emptyCase(item, "error").claims;
+              }
+              await save(run);
+              if (track === "atomic") emit(run, item.title);
+            }
+            if (!result.claims.some((row) => row.outcome === "not-run"))
+              completed++;
+          }
+        }
+        await Promise.all(
+          Array.from(
+            {
+              length:
+                engine.concurrency === 2 &&
+                !(engine.id === "deep" && resume?.pauseUntil)
+                  ? 2
+                  : 1,
+            },
+            worker,
           ),
-        });
+        );
+        refresh(run);
       }
     } finally {
       await engine.close?.();
     }
   }
-  return {
-    schemaVersion: 1,
-    dataset: {
-      version: datasetVersion,
-      fingerprint: hash,
-      caseIds: cases.map(({ id }) => id),
-    },
-    environment,
-    startedAt,
-    status: signal.aborted ? "cancelled" : failed ? "failed" : "completed",
-    runs,
-  };
+  if (deadline.aborted)
+    report.runs[0].cases[0].errors.push(
+      "Run deadline reached. Resume unfinished work.",
+    );
+  report.status = signal.aborted
+    ? "cancelled"
+    : failure ||
+        report.runs.some((run) => run.metrics.errors || run.metrics.unrun)
+      ? "failed"
+      : "completed";
+  report.wallMs = (resume?.wallMs ?? 0) + performance.now() - start;
+  report.checkpointHash = await digest(report);
+  return report;
 }
