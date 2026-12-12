@@ -183,7 +183,7 @@ export function Workspace() {
     setConsent(false);
     if (next === "semantic") {
       if (worker.current && modelReady)
-        setNotice("Local model ready. You can check claims now.");
+        setNotice("👾 Semantic is ready. It checks meaning with a local model.");
       else void loadModel(true);
     }
   }
@@ -217,7 +217,7 @@ export function Workspace() {
       );
       if (operation.current !== controller) return;
       setModelReady(true);
-      setNotice("Local model ready. You can check claims now.");
+      setNotice("🧠 Semantic is ready. It checks meaning with a local model.");
     } catch (failure) {
       if (operation.current === controller) {
         releaseModel();
@@ -875,8 +875,8 @@ export function Workspace() {
       <footer className="notebook-footer">
         <p>
           {mode === "semantic"
-            ? "Semantic runs locally in your browser."
-            : "Quick runs locally in your browser."}
+            ? "🧠 Semantic checks meaning with a local model in your browser."
+            : "⚡ Quick checks clear facts with fast, deterministic rules."}
         </p>
       </footer>
     </main>
