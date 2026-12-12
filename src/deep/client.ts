@@ -16,15 +16,6 @@ export class DeepRequestError extends Error {
   constructor(message: string, readonly status: number, readonly usage?: DeepUsage) { super(message); }
 }
 
-export async function deepAvailability(signal: AbortSignal) {
-  const response = await fetch("/api/deep", { cache: "no-store", signal });
-  if (!response.ok) return "disabled";
-  const data = await response.json();
-  if (data.available === true) return "ready";
-  if (data.state === "configuration" || data.state === "local-disabled" || data.state === "local-address") return data.state;
-  return "disabled";
-}
-
 async function post<T>(request: DeepRequest, signal: AbortSignal): Promise<T> {
   const response = await fetch("/api/deep", {
     method: "POST", headers: { "Content-Type": "application/json" },
