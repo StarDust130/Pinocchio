@@ -18,6 +18,8 @@ export function mascotState(
   if (busy) return "thinking";
   if (error) return "error";
   if (report) {
+    if (report.mode === "deep" && !report.validation.complete) return "uncertain";
+    if (report.mode === "deep" && report.counts.supported && report.counts.supported < report.claims.length) return "uncertain";
     if (report.counts.contradicted) return "contradiction";
     if (report.counts.unsupported) return "missing-proof";
     if (report.counts.uncertain) return "uncertain";
