@@ -1,23 +1,9 @@
-import { z } from "zod";
 import { createGateway } from "@ai-sdk/gateway";
-import { embedMany, generateText, NoOutputGeneratedError, Output } from "ai";
+import { embedMany, generateText, NoObjectGeneratedError, NoOutputGeneratedError, Output } from "ai";
 import { DEEP_LIMITS, EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, JUDGE_MODEL } from "../deep/contracts.ts";
-import { judgmentSchema, SYSTEM_PROMPT, type JudgeInput } from "../deep/judge.ts";
+import { SYSTEM_PROMPT } from "../deep/judge.ts";
 import { normalizedVectors } from "../deep/retrieval.ts";
 import type { DeepUsage } from "../engine/types.ts";
-
-// Gemini compiles this schema into a grammar. Enforce length and offset
-// bounds with the stricter judgmentSchema after generation.
-const claimFields = judgmentSchema.shape.claims.element.shape;
-export const gatewayJudgmentSchema = z.object({
-  claims: z.array(z.object({
-    text: z.string(),
-    start: z.number().int(),
-    verdict: claimFields.verdict,
-    evidenceIds: z.array(z.string()),
-    reason: z.string(),
-  })),
-});
 
 export function gatewayConfigured() {
   const key = process.env.AI_GATEWAY_API_KEY?.trim();
@@ -50,7 +36,7 @@ function measuredGateway(model: string, operation: GatewayFailure["operation"]) 
     },
   });
   const usage = (input?: number, output?: number, cost?: unknown, actual = model): DeepUsage => ({
-    model: actual, providerRequests: calls, durationMs: performance.now() - started,
+    model: actual, operation, providerRequests: calls, durationMs: performance.now() - started,
     inputTokens: amount(input), outputTokens: amount(output), costUsd: amount(cost),
   });
   return {
@@ -77,33 +63,38 @@ export async function embedDeep(values: string[], abortSignal: AbortSignal) {
   }
 }
 
-export async function judgeDeep(input: JudgeInput, abortSignal: AbortSignal) {
+export async function judgeDeep(prompt: string, abortSignal: AbortSignal) {
   const meter = measuredGateway(JUDGE_MODEL, "judge");
   try {
     const result = await generateText({
       model: meter.gateway(JUDGE_MODEL), system: SYSTEM_PROMPT,
-      prompt: JSON.stringify({
-        answer: input.answer, atomic: !!input.atomic, coverage: input.coverage,
-        passages: input.evidence.map(({ passageId, sourceId, page, quote, start, end }) => ({
-          id: passageId, document: sourceId, page, start, end, text: quote,
-        })),
-      }),
-      output: Output.object({ schema: gatewayJudgmentSchema }), abortSignal, maxRetries: 0,
+      prompt,
+      // Gemini constrains the JSON envelope. Validate each statement separately locally.
+      output: Output.json(), abortSignal, maxRetries: 0,
       maxOutputTokens: DEEP_LIMITS.outputTokens,
       providerOptions: {
         google: { thinkingConfig: { thinkingBudget: 0 } },
       },
     });
-    const usage = meter.usage(result.totalUsage.inputTokens, result.totalUsage.outputTokens,
-      result.providerMetadata?.gateway?.cost, result.response.modelId);
+    const usage = {
+      ...meter.usage(result.totalUsage.inputTokens, result.totalUsage.outputTokens,
+        result.providerMetadata?.gateway?.cost, result.response.modelId),
+      finishReason: result.finishReason, outputPresent: false,
+    };
     try {
-      return { output: result.output, usage };
+      return { output: result.output, usage: { ...usage, outputPresent: true } };
     } catch (error) {
-      if (NoOutputGeneratedError.isInstance(error)) return { output: null, usage };
+      if (NoOutputGeneratedError.isInstance(error)) return { output: null, usage: { ...usage, errorType: error.name } };
       throw error;
     }
   } catch (error) {
-    if (NoOutputGeneratedError.isInstance(error)) return { output: null, usage: meter.usage() };
+    if (NoObjectGeneratedError.isInstance(error)) return { output: null, usage: {
+      ...meter.usage(error.usage?.inputTokens, error.usage?.outputTokens),
+      finishReason: error.finishReason, errorType: error.name, outputPresent: !!error.text,
+    } };
+    if (NoOutputGeneratedError.isInstance(error)) return { output: null, usage: {
+      ...meter.usage(), errorType: error.name, outputPresent: false,
+    } };
     return meter.fail(error);
   }
 }
