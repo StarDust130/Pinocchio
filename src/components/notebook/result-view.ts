@@ -26,38 +26,29 @@ export function orderClaims(claims: ClaimResult[]) {
   );
 }
 
-export function resultSummary({ counts, claims, mode }: EvaluationResult) {
+export function resultSummary({ counts, claims }: EvaluationResult) {
   const total = claims.length;
-  const name = mode === "quick" ? "Quick" : "Semantic";
   if (!total)
     return {
+      emoji: "",
       heading: "No factual claims found.",
       detail:
         "Add an answer with checkable facts to get a verified match score.",
     };
   if (counts.supported === total)
+    return { emoji: "✅", heading: "Everything matches." };
+  if (counts.contradicted === total)
+    return { emoji: "❌", heading: "This answer conflicts with the source." };
+  if (counts.uncertain && !counts.contradicted && !counts.unsupported)
     return {
-      heading: "Everything matches!",
-      detail: `${name} found support for every extracted claim.`,
-    };
-  if (counts.contradicted)
-    return {
-      heading: "Some claims need attention.",
+      emoji: "🤔",
+      heading: "More checking is needed.",
       detail:
-        counts.contradicted === total
-          ? "Every extracted claim conflicts with the source."
-          : "Start with the claims that conflict with the source.",
+        counts.supported === 0
+          ? "The checker could not verify these claims. Review the source context."
+          : undefined,
     };
-  if (counts.unsupported)
-    return {
-      heading: "We couldn’t find enough proof.",
-      detail: "Review the claims that need more source evidence.",
-    };
-  return {
-    heading: "More checking is needed.",
-    detail:
-      counts.uncertain === total
-        ? `${name} could not verify any of these claims. Review the source context.`
-        : `${name} could not decide whether some claims match the source.`,
-  };
+  if (counts.unsupported === total)
+    return { emoji: "🔍", heading: "Couldn’t find supporting evidence." };
+  return { emoji: "🧐", heading: "Not everything matches." };
 }
