@@ -132,7 +132,7 @@ it("derives a contextual explanation when the model summary conflicts with findi
     explanation: "The activation order is correct.",
     claims: [{ ...first, verdict: "contradicted", reason: "The reviewer signs before activation." }],
   }, []);
-  expect(result.decisionExplanation).toBe("The reviewer signs before activation.");
+  expect(result.decisionExplanation).toBe("0 of 1 claims supported. The reviewer signs before activation.");
 });
 
 it("assigns one exact citation to a wrapped PDF prerequisite", () => {
@@ -157,12 +157,12 @@ it("keeps instruction-like answer and source text inside data fields", () => {
   expect(result.claims[0]).toMatchObject({ verdict: "uncertain", evidence: [] });
 });
 
-it("rejects a contradiction citing only the same elapsed rule in equivalent units", () => {
+it("corrects a contradiction when the only applicable rule proves the same elapsed duration", () => {
   const text = "Field permits expire after 72 hours.";
   const input = { answer: "A field permit expires after three days.", coverage: "full" as const,
     evidence: [evidenceRange({ sourceId: "manual", text }, 0, text.length)] };
   const result = summarizeJudgment(input, { claims: [{ ...first, verdict: "contradicted", reason: text }] }, []);
-  expect(result.claims[0]).toMatchObject({ verdict: "uncertain", status: "invalid-citation" });
+  expect(result.claims[0]).toMatchObject({ verdict: "supported", evidence: input.evidence });
 });
 
 it("catches a supported label that reverses the order stated by multiple cited sentences", () => {
@@ -184,4 +184,94 @@ it("passes exact duration comparisons and cross-reference definitions to the jud
   const { prompt } = judgmentRequest({ answer, coverage: "full", evidence: [evidenceRange(source, 0, text.length)] });
   expect(prompt.elapsedTimeComparisons).toEqual([{ statementId: "s1", evidenceId: "e1", equalElapsedTime: true }]);
   expect(prompt.definitionCandidates).toEqual([{ statementId: "s2", evidenceId: "e2" }]);
+});
+
+it.each(["3 days", "three days"])("can prove the stated elapsed interval with exact arithmetic (%s)", (duration) => {
+  const text = "Field permits expire after 72 hours.";
+  const proof = evidenceRange({ sourceId: "policy", text }, 0, text.length);
+  const result = summarizeJudgment({ answer: `A field permit expires after ${duration}.`, coverage: "retrieved", evidence: [proof] }, {
+    claims: [{ ...first, verdict: "contradicted", reason: "The rule uses 72 hours." }],
+  }, []);
+  expect(result.claims[0]).toMatchObject({ verdict: "supported", evidence: [proof] });
+  expect(result.decision).toBe("review");
+});
+
+it.each([
+  ["Staff may export payroll records.", "Staff may delete payroll records.", "supported"],
+  ["Staff may export payroll records.", "Staff may delete payroll records.", "contradicted"],
+  ["Reviewers must export payroll records.", "Reviewers may export payroll records.", "supported"],
+  ["Reviewers may export payroll records.", "Administrators may export payroll records.", "contradicted"],
+])("rejects a bad scope match for %s", (answer, text, verdict) => {
+  const proof = evidenceRange({ sourceId: "policy", text }, 0, text.length);
+  const result = summarizeJudgment({ answer, coverage: "full", evidence: [proof] }, {
+    claims: [{ ...first, verdict, reason: text }],
+  }, []);
+  expect(result.claims[0].verdict).toBe("uncertain");
+});
+
+it("rejects a prior rule as proof for a later dated event even with multiple exact citations", () => {
+  const answer = "A December 2026 recertification can use 1.1 m because the original reading was in October.";
+  const text = "Before 1 November 2026, the minimum was 1.1 m. A recertification uses the rule effective on its own date. On or after 1 November 2026, the minimum is 1.2 m.";
+  const proof = evidenceRange({ sourceId: "policy", text }, 0, text.length);
+  const result = summarizeJudgment({ answer, coverage: "retrieved", evidence: [proof] }, {
+    claims: [{ ...first, evidenceIds: ["e1", "e2"], reason: "The original reading predates the cutoff." }],
+  }, []);
+  expect(result.claims[0]).toMatchObject({ verdict: "contradicted" });
+  expect(result.claims[0].evidence).toHaveLength(3);
+});
+
+it("keeps late high-priority proof when the serialized prompt is too large", async () => {
+  const { fitRetrievedEvidence } = await import("../src/deep/judge");
+  const sources = [
+    { sourceId: "policy", page: 1, text: "The handbook uses a standard approval form." },
+    { sourceId: "policy", page: 2, text: "This is unrelated background. ".repeat(50) },
+    { sourceId: "policy", page: 99, text: "An exception applies when the form is filed after closing." },
+  ];
+  const [early, filler, late] = sources.map((source) => evidenceRange(source, 0, source.text.length));
+  const fitted = fitRetrievedEvidence({
+    answer: "The approval form is always required.", evidence: [late, early, filler], coverage: "retrieved",
+  }, sources, 4000);
+  expect(fitted).toEqual([early, late]);
+});
+
+it.each([
+  ["90 minutes", "1.5 hours"],
+  ["336 hours", "fourteen days"],
+  ["Two weeks", "14 days"],
+])("normalizes %s and %s in the same interval", (original, converted) => {
+  const text = `Access expires after ${original}.`;
+  const proof = evidenceRange({ sourceId: "policy", text }, 0, text.length);
+  const result = summarizeJudgment({ answer: `Access expires after ${converted}.`, coverage: "full", evidence: [proof] }, {
+    claims: [{ ...first, verdict: "contradicted", reason: text }],
+  }, []);
+  expect(result.claims[0].verdict).toBe("supported");
+});
+
+it("keeps changed triggers and business days out of arithmetic proof", () => {
+  const text = "Access must be restored within 72 hours after approval.";
+  const proof = evidenceRange({ sourceId: "policy", text }, 0, text.length);
+  for (const answer of ["Access must be restored within three business days of approval.", "Access must be restored within three days of submission."]) {
+    const input: JudgeInput = { answer, evidence: [proof], coverage: "full" };
+    expect(judgmentRequest(input).prompt).not.toHaveProperty("elapsedTimeComparisons");
+  }
+});
+
+it("follows an explicit approval prerequisite through its nearby antecedent", () => {
+  const text = "The independent auditor records the decision before the manager signs off. The manager signs off only after that review passes. After an approved review, a separate manager confirms the auditor event.";
+  const proof = evidenceRange({ sourceId: "guide", page: 9, text }, 0, text.length);
+  const result = summarizeJudgment({
+    answer: "A manager can sign off before the independent auditor approves.", coverage: "retrieved", evidence: [proof],
+  }, { claims: [{ ...first, reason: "The manager signs off only after the auditor approves." }] }, []);
+  expect(result.claims[0].verdict).toBe("contradicted");
+  expect(result.claims[0].evidence).toHaveLength(2);
+});
+
+it("does not infer the newer threshold when an offered exception may govern", () => {
+  const answer = "A December 2026 recertification can use 1.1 m because the original reading was in October.";
+  const text = "Before 1 November 2026, the minimum was 1.1 m. A recertification uses the rule effective on its own date. On or after 1 November 2026, the minimum is 1.2 m. A recertification is exempt when a signed variance covers the route.";
+  const proof = evidenceRange({ sourceId: "policy", text }, 0, text.length);
+  const result = summarizeJudgment({ answer, coverage: "retrieved", evidence: [proof] }, {
+    claims: [{ ...first, verdict: "supported", evidenceIds: ["e1", "e2"], reason: "The variance status is unknown." }],
+  }, []);
+  expect(result.claims[0].verdict).toBe("uncertain");
 });
