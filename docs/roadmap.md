@@ -32,18 +32,17 @@ Phase 1 was verified with the full test suite, typecheck, lint, production build
 
 **Explain it yourself:** Why does a 60-day claim conflict with a 30-day maximum? Why can an exact match still miss an exception? What makes unsupported different from uncertain?
 
-## 🎨 Phase 2 — Playground and document inputs
+## ✅ Phase 2 — Playground and document inputs (complete)
 
 **Learn:** A clean interface on top of a reusable engine; document provenance.
 
-- [ ] Preload the required examples and allow editing text/answer or uploading multiple TXT/text-based PDFs.
-- [ ] Parse PDFs locally with PDF.js; preserve document/page/source offsets. Reject scanned or failed extraction with a helpful message. Cap file sizes, pages and total input.
-- [ ] Show each claim, verdict, exact evidence, source page and reason. Highlight evidence, show warnings, export JSON.
-- [ ] Optional question for relevance; optional explicit checklist for missing required facts. Report unavailable metrics as N/A; do not infer completeness from document length.
-- [ ] Session memory first; add IndexedDB via Dexie only if persistent history is worth it. Provide clear/export controls if stored. Store preferences locally.
-- [ ] Accessible responsive UI, loading/error/empty states; no accounts or remote DB.
+- ✅ Load the three assignment examples or edit a custom answer and reference.
+- ✅ Read multiple TXT and text-based PDF sources locally. Preserve file and page boundaries, enforce limits, and explain failed extraction.
+- ✅ Show verdicts, reasons, and exact source highlights. Export the completed evaluation as JSON.
+- ✅ Build the responsive Wooden Notebook in two themes, with eight SVG mascot states and reduced-motion alternatives.
+- ✅ Keep documents in page memory and save the theme preference locally. Show relevance and completeness as N/A.
 
-**Done when:** an unseen PDF/text and pasted answer run through the same engine as the CLI; citations point to real text; parse failures are visible; no API key needed.
+**Verified after UI refinement:** The production build, 104 unit and regression tests, 11 Playwright tests, and the original Quick CLI example passed. Desktop and mobile were inspected in both themes, including the verdict summaries and PDF evidence view. See [document limits](limitations.md#playground-document-limits) for the remaining PDF constraints.
 
 **Explain it yourself:** Why parse PDFs in the browser? Where is the user's data? What is lost on refresh or clearing browser storage?
 

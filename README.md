@@ -8,7 +8,7 @@ Built for the SafeAI **Grounded or not** take-home. The goal is a small, trustwo
 
 ## 🚦 Current status
 
-Phase 1 delivers the Quick evaluator, a text-file CLI, and a basic playground. Quick checks facts against the supplied reference using deterministic rules. See [known limitations](docs/limitations.md) for the kinds of statements it can verify and when it abstains.
+Phase 2 delivers the Wooden Notebook playground with local TXT and text-based PDF imports, highlighted source evidence, and JSON reports. Quick checks claims with deterministic rules in both the playground and the text-file CLI. See [known limitations](docs/limitations.md) for what Quick can verify.
 
 ## 🚀 Run locally
 
@@ -19,7 +19,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000 to edit the reference and answer, run a local evaluation, and inspect the verdicts and source quotes. Quick works without an API key or a model download. Run the CLI from the repository root by pointing it at two UTF-8 text files.
+Open http://localhost:3000. Paste or upload reference material, enter an answer, and select **Check claims**. The summary appears above the editors. Open a highlighted claim or expand its result to inspect the verdict, reason, and original source text. PDF evidence opens on the relevant page of the extracted text. Quick works without an API key or model download.
 
 ```bash
 npm run evaluate -- --reference datasets/policy.txt --answer datasets/answer.txt
@@ -27,6 +27,8 @@ npm test
 npm run check
 npm run build
 ```
+
+For browser checks, install Chromium with `npx playwright install chromium`, run `npm run build`, then run `npm run test:e2e`.
 
 ## 🔍 What does it do?
 
@@ -62,7 +64,6 @@ Groundedness is the fraction of extracted factual claims that are supported. The
 
 ## 🧪 Planned product
 
-- **Playground enhancements** include text-based PDFs, evidence highlights and report export.
 - **Agent Sandbox:** real AI answers, strict/balanced/stress-test profiles, monitoring and bounded guardrails.
 - **Benchmark Lab:** human-reviewed examples, measured accuracy, false acceptance, abstention, latency and cost; inspect failures.
 

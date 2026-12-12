@@ -9,3 +9,10 @@
 - Verified groundedness is the supported share of extracted factual claims. An unresolved compound contributes one item. At 0%, Quick verified zero claims as supported. A contradicted claim has incompatible evidence, an unsupported claim lacks support within the narrow rule scope, and an uncertain claim needs review. The test fixtures establish specific behavior, and production accuracy is unmeasured.
 
 A useful next improvement is to measure false support and abstention on a larger set of human-reviewed policies. Include genuine model answers and policies with cross-references and exceptions before expanding the rule set.
+
+## Playground document limits
+
+- The workspace accepts up to five UTF-8 TXT or text-based PDF files, 10 MB per file, 50 PDF pages in total, and 50,000 source characters across pasted text and uploads. The answer limit is 5,000 characters.
+- A PDF with a textless page is rejected, including a partially scanned PDF or a text PDF with a blank page. A page with a partial text layer can still omit image-only content. OCR is unavailable. Password-protected files require an unlocked copy.
+- PDF reading order comes from the extracted text. Multi-column layouts, tables, page headers, and clauses spanning pages can affect Quick’s interpretation. The evidence highlight marks the extracted text on a page.
+- Relevance and completeness are unavailable. Exports include source provenance and cited excerpts. Workspace content lives in the current page.

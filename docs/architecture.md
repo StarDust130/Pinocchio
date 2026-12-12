@@ -11,6 +11,14 @@ The CLI and browser call the same synchronous TypeScript function. It validates 
 
 The browser runs Quick locally. The evaluator has no dependency on React, Next.js, a model runtime, or a network service.
 
+## Phase 2 source documents
+
+The playground sends pasted text, TXT files, and extracted PDF pages to the same evaluator as separate sources. Each source has a document ID and an optional page number. Segmentation stays within a source. Verification scans all sources together so a later restriction or conflicting document can affect a verdict. If a non-final PDF page ends mid-sentence, Quick treats the unfinished passage as context and withholds proof from it.
+
+Evidence offsets use the same half-open UTF-16 convention within each source or page. The inspector opens by document ID and page and checks the source slice against the quote before highlighting it. JSON export captures the result, duration, and source metadata from the completed run.
+
+The browser loads PDF.js and its local worker on demand. Imports are atomic and abortable. A failed or cancelled batch preserves existing documents. The workspace keeps documents and answers in page memory and saves the theme preference locally.
+
 ## Later phases
 
 Use full-document scans for bounded inputs. Benchmark retrieval before adding it. Semantic optionally downloads a quantized NLI model in a browser worker. Node benchmarking needs its own runtime adapter. Deep calls a server-only Jev or LLM adapter with explicit user consent.
