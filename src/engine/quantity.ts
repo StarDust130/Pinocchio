@@ -11,7 +11,7 @@ const currencyPrefix = new RegExp(
 );
 const currencySuffix = new RegExp(`^${amount}\\s+(${currencyCode})$`, "iu");
 const measurement = new RegExp(
-  `^${amount}(?:\\s*(%|kg|g|mg|km|m|cm|mm|lb|oz|ml|mL|L|liters?|minutes?|hours?|days?|weeks?|months?|years?|seats?|items?|units?))?$`,
+  `^${amount}(?:\\s*(%|kg|g|mg|km|m|cm|mm|lb|oz|ml|mL|L|lit(?:er|re)s?|kilomet(?:er|re)s?|met(?:er|re)s?|centimet(?:er|re)s?|millimet(?:er|re)s?|minutes?|hours?|days?|weeks?|months?|years?|seats?|items?|units?))?$`,
   "u",
 );
 
@@ -32,13 +32,25 @@ export function quantity(amount: string, unit: string): Quantity {
   // Work in millionths of the base unit so decimals and conversions compare exactly.
   const [whole, fraction = ""] = amount.replaceAll(",", "").split(".");
   const value = BigInt(whole + fraction.padEnd(6, "0"));
+  const namedUnits: Record<string, string> = {
+    kilometer: "km",
+    kilometre: "km",
+    meter: "m",
+    metre: "m",
+    centimeter: "cm",
+    centimetre: "cm",
+    millimeter: "mm",
+    millimetre: "mm",
+    litre: "liter",
+  };
   const singular =
     /^(?:liters|minutes|hours|days|weeks|months|years|seats|items|units)$/u.test(
       unit,
     )
       ? unit.slice(0, -1)
-      : unit;
-  const [base, factor] = conversions.get(singular) ?? [singular, 1n];
+      : unit.replace(/((?:met(?:er|re)|litre))s$/u, "$1");
+  const symbol = namedUnits[singular] ?? singular;
+  const [base, factor] = conversions.get(symbol) ?? [symbol, 1n];
   return { value: value * factor, unit: base };
 }
 
