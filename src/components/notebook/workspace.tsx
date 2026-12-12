@@ -385,7 +385,12 @@ export function Workspace() {
         ],
       });
       setShowClaims(result.claims.length > 0);
-      selectClaim(result, orderClaims(result.claims)[0]?.index ?? null);
+      selectClaim(
+        result,
+        orderClaims(result.claims).find(
+          ({ claim }) => claim.verdict !== "supported",
+        )?.index ?? null,
+      );
       const completedRevision = revision.current;
       requestAnimationFrame(() => {
         if (revision.current === completedRevision) {
