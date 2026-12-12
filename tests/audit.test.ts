@@ -2,6 +2,43 @@ import { expect, it } from "vitest";
 import { evaluate } from "../src/engine/index.ts";
 
 it.each([
+  ["The studio is open.", "THE STUDIO IS  OPEN!", "supported"],
+  [
+    "The trail length is 1 kilometre.",
+    "The trail length is 1,000 metres.",
+    "supported",
+  ],
+  [
+    "Mira lives in Lisbon. Mira is 27 years old.",
+    "Mira is 29 years old. Mira doesn't live in Lisbon.",
+    "contradicted",
+  ],
+  [
+    "The north gate is open. The pump is working.",
+    "The north gate is open, and the pump is working.",
+    "supported",
+  ],
+])(
+  "checks straightforward variations without changing quote offsets",
+  (reference, answer, verdict) => {
+    const report = evaluate({ reference, answer });
+    expect(report.claims.map((claim) => claim.verdict)).toEqual(
+      Array.from(
+        { length: /and|\. Mira/u.test(answer) ? 2 : 1 },
+        () => verdict,
+      ),
+    );
+    for (const claim of report.claims) {
+      expect(answer.slice(claim.start, claim.end)).toBe(claim.text);
+      for (const evidence of claim.evidence)
+        expect(reference.slice(evidence.start, evidence.end)).toBe(
+          evidence.quote,
+        );
+    }
+  },
+);
+
+it.each([
   [
     "Exchanges are allowed within 2 weeks of delivery.",
     "Exchanges are allowed within 14 days of delivery.",
