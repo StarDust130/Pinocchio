@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { Popover } from "@base-ui/react/popover";
 import { Tabs } from "@base-ui/react/tabs";
 import { useEffect, useRef, useState } from "react";
@@ -544,12 +543,6 @@ export function Workspace() {
           >
             <span aria-hidden="true">🔬</span> Deep <small>Soon</small>
           </span>
-          <Link
-            className="mode-guide-link"
-            href={mode === "semantic" ? "/docs#semantic" : "/docs#modes"}
-          >
-            How it works <span aria-hidden="true">↗</span>
-          </Link>
         </div>
         <Popover.Root>
           <Popover.Trigger className="example-library">
