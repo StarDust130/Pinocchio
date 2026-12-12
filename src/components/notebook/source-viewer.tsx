@@ -9,8 +9,8 @@ import {
   Plus,
   X,
 } from "lucide-react";
-import { useState } from "react";
-import type { Evidence } from "@/engine";
+import { useMemo, useState } from "react";
+import type { Evidence, Verdict } from "@/engine";
 import type { ReferenceDocument } from "@/lib/documents";
 import { PdfPreview } from "./pdf-preview";
 
@@ -18,11 +18,19 @@ export function SourceViewer({
   source,
   initialPage,
   evidence,
+  evidenceKind,
+  deep,
+  navigation,
+  verdict,
   onClose,
 }: {
   source: ReferenceDocument;
   initialPage?: number;
   evidence?: Evidence;
+  evidenceKind?: "proof" | "context";
+  deep?: boolean;
+  verdict?: Verdict;
+  navigation?: { index: number; total: number; move: (step: number) => void };
   onClose: () => void;
 }) {
   const [page, setPage] = useState(initialPage ?? 1);
@@ -31,6 +39,12 @@ export function SourceViewer({
   const [zoom, setZoom] = useState(100);
   const isPdf = source.kind === "pdf";
   const total = source.pages.length;
+  const citation = useMemo(() => {
+    if (evidenceKind !== "proof" || evidence?.sourceId !== source.id || evidence.page === undefined) return;
+    const pageText = source.pages.find(({ number }) => number === evidence.page)?.text;
+    if (pageText?.slice(evidence.start, evidence.end) === evidence.quote)
+      return { evidence, pageText, verdict };
+  }, [evidenceKind, evidence, source, verdict]);
   const exactEvidence =
     evidence?.sourceId === source.id &&
     evidence.page === (isPdf ? page : undefined) &&
@@ -63,13 +77,24 @@ export function SourceViewer({
     >
       <Dialog.Portal>
         <Dialog.Backdrop className="semantic-backdrop" />
-        <Dialog.Popup className="document-viewer">
+        <Dialog.Popup
+          className={
+            deep ? "document-viewer deep-document-viewer" : "document-viewer"
+          }
+        >
           <div className="document-viewer-heading">
             <Dialog.Title>{source.name}</Dialog.Title>
             <Dialog.Close className="icon-button" aria-label="Close preview">
               <X size={18} />
             </Dialog.Close>
           </div>
+          {navigation && evidenceKind === "proof" && exactEvidence && navigation.total > 1 && (
+            <div className="pdf-controls evidence-navigation" aria-label="Evidence navigation">
+              {navigation.index > 0 && <button type="button" className="icon-button" aria-label="Previous evidence" onClick={() => navigation.move(-1)}><ChevronLeft size={16} /></button>}
+              <span data-verdict={verdict}>Evidence {navigation.index + 1} of {navigation.total} · {verdict}</span>
+              {navigation.index + 1 < navigation.total && <button type="button" className="icon-button" aria-label="Next evidence" onClick={() => navigation.move(1)}><ChevronRight size={16} /></button>}
+            </div>
+          )}
           {isPdf ? (
             source.pdf ? (
               <>
@@ -150,8 +175,14 @@ export function SourceViewer({
                 </div>
                 <PdfPreview
                   file={source.pdf}
+                  fingerprint={
+                    typeof source.pdf === "string"
+                      ? source.fingerprint
+                      : undefined
+                  }
                   position={position}
                   zoom={zoom}
+                  citation={citation}
                   onPageChange={setPage}
                 />
               </>
@@ -162,12 +193,23 @@ export function SourceViewer({
               </Dialog.Description>
             )
           ) : (
-            <div className="source-document-text">{source.pages[0]?.text}</div>
+            <div className="source-document-text">
+              {deep && exactEvidence && evidenceKind === "proof" ? (
+                <>
+                  {source.pages[0]?.text.slice(0, exactEvidence.start)}
+                  <mark>{exactEvidence.quote}</mark>
+                  {source.pages[0]?.text.slice(exactEvidence.end)}
+                </>
+              ) : (
+                source.pages[0]?.text
+              )}
+            </div>
           )}
-          {exactEvidence && (
+          {exactEvidence && (!deep || isPdf || evidenceKind === "context") && (
             <div className="viewer-evidence">
               <strong>
-                {isPdf ? `Exact evidence · Page ${page}` : "Exact evidence"}
+                {evidenceKind === "context" ? "Inconclusive source context" : "Exact evidence"}
+                {isPdf && ` · Page ${page}`}
               </strong>
               <blockquote>{exactEvidence.quote}</blockquote>
             </div>
