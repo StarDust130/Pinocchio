@@ -26,7 +26,9 @@ const cases =
           [[answer, verdict, passages(reference).map((_, i) => i)]],
         ],
       )
-    : fixture("../datasets/engineering-audit.json")[suite];
+    : suite === "fresh"
+      ? fixture("../datasets/engineering-audit-fresh.json")
+      : fixture("../datasets/engineering-audit.json")[suite];
 const options = { local_files_only: true };
 const tokenizer = await AutoTokenizer.from_pretrained(modelPath, options);
 const model = await AutoModelForSequenceClassification.from_pretrained(
