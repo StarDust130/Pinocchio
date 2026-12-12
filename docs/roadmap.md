@@ -75,12 +75,12 @@ Phase 4 local implementation is in place. Deep uses the Vercel AI Gateway with s
 
 **Learn:** Specialized decision APIs, LLM judges, structured outputs, cost and failure handling.
 
-- [x] Server-only Next.js route and Vercel AI Gateway adapter using the pinned, tested Gemini Flash Lite and embedding models.
-- [x] Treat source and answer text as untrusted. The judge returns application-assigned statement and evidence IDs, with per-finding local validation.
-- [x] Validate citations against original source ranges, enforce input bounds, and distinguish invalid or missing judgments from evidence uncertainty.
-- [x] Keep verdicts separate from accept/reject/review. Incomplete and retrieved-only evaluations require review.
-- [x] Require cloud consent, keep credentials server-side, bound requests and time, and report available model usage. Public hosted inference remains disabled pending durable abuse and spending safeguards.
-- [x] Run the local Deep example and browser flows without triggering paid calls when opening saved reports.
+- ✅ Server-only Next.js route and Vercel AI Gateway adapter using the pinned, tested Gemini Flash Lite and embedding models.
+- ✅ Treat source and answer text as untrusted. The judge returns application-assigned statement and evidence IDs, with per-finding local validation.
+- ✅ Validate citations against original source ranges, enforce input bounds, and distinguish invalid or missing judgments from evidence uncertainty.
+- ✅ Keep verdicts separate from accept/reject/review. Incomplete and retrieved-only evaluations require review.
+- ✅ Require cloud consent, keep credentials server-side, bound requests and time, and report available model usage. Public hosted inference remains disabled pending durable abuse and spending safeguards.
+- ✅ Run the local Deep example and browser flows without triggering paid calls when opening saved reports.
 
 **Phase 4 complete for restricted local evaluation.** Independent human-reviewed accuracy results, full vector preparation for every built-in PDF, and public production safeguards are still pending.
 
