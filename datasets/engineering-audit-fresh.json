@@ -1,0 +1,53 @@
+[
+  [
+    "survey",
+    "The survey mast height is 3 metres. The survey office issues permits.",
+    "The survey mast height is 300 cm.",
+    [["The survey mast height is 300 cm.", "supported", [0]]]
+  ],
+  [
+    "deposit",
+    "The pottery deposit is EUR 45. The pottery class starts in April.",
+    "The pottery deposit is EUR 55.",
+    [["The pottery deposit is EUR 55.", "contradicted", [0]]]
+  ],
+  [
+    "people",
+    "Nadia photographs migrating cranes.",
+    "Felix photographs migrating cranes.",
+    [["Felix photographs migrating cranes.", "unsupported", [0]]]
+  ],
+  [
+    "equipment",
+    "The starter package contains a compass and a lantern.",
+    "The starter package contains a whistle.",
+    [["The starter package contains a whistle.", "unsupported", [0]]]
+  ],
+  [
+    "restriction",
+    "The garden is open daily except on maintenance days.",
+    "The garden is open every day.",
+    [["The garden is open every day.", "contradicted", [0]]]
+  ],
+  [
+    "benefits",
+    "The basket contains a loaf and an apple.",
+    "The basket contains a loaf and a pear.",
+    [
+      ["The basket contains a loaf", "supported", [0]],
+      ["a pear.", "unsupported", [0], "The basket contains a pear."]
+    ]
+  ],
+  [
+    "opposite",
+    "The shipment does not include a battery.",
+    "The shipment includes a battery.",
+    [["The shipment includes a battery.", "contradicted", [0]]]
+  ],
+  [
+    "pronoun",
+    "Mina moved to Oslo. She designs bicycles.",
+    "Mina designs bicycles.",
+    [["Mina designs bicycles.", "supported", [0, 1]]]
+  ]
+]
