@@ -1,24 +1,26 @@
 import type { DeepResult, DeepUsage, EvaluationInput, Evidence, SourceText } from "../engine/types";
 import { INPUT_LIMITS } from "../engine/evaluate";
-import { passages } from "../engine/text";
+import { statements, summarizeClaims } from "./judge";
 import {
   byteLength, DEEP_LIMITS, EMBEDDING_DIMENSIONS, INDEX_VERSION, passageId, validEvidence, type DeepRequest,
 } from "./contracts";
 import {
-  embeddingText, isPreparedIndex, normalizedVectors, provisionalQueries, type Chunk, type PreparedIndex,
+  embeddingText, isPreparedIndex, normalizedVectors, prepareChunks, provisionalQueries, rankEvidence, type Chunk, type PreparedIndex,
 } from "./retrieval";
 import type { DeepWork } from "./deep.worker";
 
-export type DeepStage = "Preparing sections…" | "Building search index…" | "Finding relevant evidence…" |
-  "Checking claims…" | "Investigating conflicting or incomplete evidence…" | "Validating results…";
+export type DeepStage = "Preparing sections…" | `Preparing search index · page chunks ${number}/${number}` |
+  "Finding evidence…" | "Checking claims…" | "Repairing incomplete judgments…" | "Validating results…";
 
 export class DeepRequestError extends Error {
   constructor(message: string, readonly status: number, readonly usage?: DeepUsage) { super(message); }
 }
 
-async function post<T>(request: DeepRequest, signal: AbortSignal): Promise<T> {
-  const response = await fetch("/api/deep", {
-    method: "POST", headers: { "Content-Type": "application/json" },
+async function post<T>(endpoint: string, request: DeepRequest, signal: AbortSignal): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (typeof window === "undefined") headers.Origin = new URL(endpoint).origin;
+  const response = await fetch(endpoint, {
+    method: "POST", headers, redirect: "error",
     body: JSON.stringify(request), signal, cache: "no-store",
   });
   const data = await response.json();
@@ -28,6 +30,11 @@ async function post<T>(request: DeepRequest, signal: AbortSignal): Promise<T> {
 
 function work<T>(task: DeepWork, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted();
+  if (typeof Worker === "undefined") {
+    const result = task.type === "prepare" ? prepareChunks(task.sources) :
+      rankEvidence(task.indexes, task.queries, task.vectors, task.expanded);
+    return Promise.resolve(result as T);
+  }
   const worker = new Worker(new URL("./deep.worker.ts", import.meta.url), { type: "module", name: "pinocchio-deep" });
   return new Promise((resolve, reject) => {
     const cleanup = () => {
@@ -70,9 +77,9 @@ async function fingerprint(sources: readonly SourceText[]) {
   return INDEX_VERSION + ":" + [...new Uint8Array(hash)].map((v) => v.toString(16).padStart(2, "0")).join("");
 }
 
-async function embeddings(values: string[], signal: AbortSignal) {
+async function embeddings(endpoint: string, values: string[], signal: AbortSignal) {
   const { embeddings, usage } = await post<{ embeddings: number[][]; usage: DeepUsage }>(
-    { operation: "embed", values, consent: true }, signal,
+    endpoint, { operation: "embed", values, consent: true }, signal,
   );
   return { vectors: normalizedVectors(embeddings, values.length), usage };
 }
@@ -82,6 +89,16 @@ type Prepared = { key: string; sources: SourceText[]; index: PreparedIndex; exam
 export class DeepSession {
   private prepared = new Map<string, Prepared>();
   private busy = false;
+
+  constructor(private readonly endpoint = "/api/deep") {}
+
+  documentStatus(id: string) {
+    const entry = this.prepared.get(id);
+    if (entry?.index.vectors) return "Indexed";
+    if (entry?.example) return "Keyword index";
+    if (entry?.pending?.completed) return "Index paused";
+    return "Text ready";
+  }
 
   retain(ids: string[]) {
     for (const id of this.prepared.keys()) if (!ids.includes(id)) this.prepared.delete(id);
@@ -111,13 +128,6 @@ export class DeepSession {
     }
     if (!index) {
       index = { chunks: await work<Chunk[]>({ type: "prepare", sources }, signal) };
-      if (persistent) {
-        const prepared = index;
-        await import("./cache").then(({ saveIndex }) => {
-          signal.throwIfAborted();
-          return saveIndex(key, prepared, new Set([...this.prepared.values()].map((entry) => entry.key)));
-        }).catch(() => {});
-      }
     }
     signal.throwIfAborted();
     const entry = { key, sources, index, example: false };
@@ -125,13 +135,38 @@ export class DeepSession {
     return entry;
   }
 
-  async run(input: EvaluationInput, options: { signal: AbortSignal; persistent?: boolean; stage?: (stage: DeepStage) => void }): Promise<DeepResult> {
+  needsPreparation(sources: readonly SourceText[]) {
+    if (sources.reduce((sum, { text }) => sum + byteLength(text), 0) <= DEEP_LIMITS.fullBytes) return false;
+    const groups = new Map<string, SourceText[]>();
+    for (const source of sources) {
+      const group = groups.get(source.sourceId) ?? [];
+      group.push(source);
+      groups.set(source.sourceId, group);
+    }
+    return [...groups.entries()].some(([id, group]) => {
+      const entry = this.prepared.get(id);
+      return !entry || !sameSources(entry.sources, group) || (!entry.example && !entry.index.vectors);
+    });
+  }
+
+  async run(input: EvaluationInput, options: {
+    signal: AbortSignal; persistent?: boolean; prepareOnly?: boolean;
+    stage?: (stage: DeepStage) => void; onPreparationUsage?: (usage: DeepUsage) => void;
+  }): Promise<DeepResult | null> {
     if (this.busy) {
       throw new Error("Another Deep check is already running.");
     }
     const execute = async () => {
       this.busy = true;
-      try { return await this.evaluate(input, options); } finally { this.busy = false; }
+      const deadline = AbortSignal.timeout(options.prepareOnly ? 90_000 : 40_000);
+      try {
+        return await this.evaluate(input, { ...options, signal: AbortSignal.any([options.signal, deadline]) });
+      } catch (error) {
+        if (deadline.aborted && !options.signal.aborted) throw new Error(options.prepareOnly ?
+          "Index preparation reached its time limit. Retry to resume completed batches." :
+          "Deep reached its evaluation time limit.");
+        throw error;
+      } finally { this.busy = false; }
     };
     if (typeof navigator !== "undefined" && navigator.locks) {
       return navigator.locks.request("pinocchio-deep-evaluate", { ifAvailable: true }, (lock) => {
@@ -142,14 +177,15 @@ export class DeepSession {
     return execute();
   }
 
-  private async evaluate(input: EvaluationInput, { signal, persistent = false, stage }: {
-    signal: AbortSignal; persistent?: boolean; stage?: (stage: DeepStage) => void;
+  private async evaluate(input: EvaluationInput, { signal, persistent = false, prepareOnly = false, stage, onPreparationUsage }: {
+    signal: AbortSignal; persistent?: boolean; prepareOnly?: boolean;
+    stage?: (stage: DeepStage) => void; onPreparationUsage?: (usage: DeepUsage) => void;
   }) {
     const sources = input.sources ?? [{ sourceId: "reference", text: input.reference }];
     const { answer, atomic } = input;
-    if (!sources.some(({ text }) => text.trim()) || !answer.trim())
+    if (!sources.some(({ text }) => text.trim()) || (!prepareOnly && !answer.trim()))
       throw new Error("Enter a reference and AI answer.");
-    if (answer.length > INPUT_LIMITS.answer || (!atomic && passages(answer).length > DEEP_LIMITS.claims))
+    if (!prepareOnly && (answer.length > INPUT_LIMITS.answer || statements(answer, atomic).length > DEEP_LIMITS.claims))
       throw new Error("Deep supports up to 5,000 answer characters and 32 statements.");
     if (sources.reduce((sum, { text }) => sum + text.length, 0) > DEEP_LIMITS.characters)
       throw new Error("Combined text exceeds Deep’s 600,000-character limit.");
@@ -166,19 +202,23 @@ export class DeepSession {
     if (groups.size > DEEP_LIMITS.documents + 1 || sources.filter(({ page }) => page !== undefined).length > DEEP_LIMITS.combinedPages)
       throw new Error("Deep supports five active documents and 300 combined PDF pages.");
     const full = sources.reduce((sum, { text }) => sum + byteLength(text), 0) <= DEEP_LIMITS.fullBytes;
+    const sparsePages = sources.filter(({ extraction }) => extraction === "sparse").length;
+    if (full && prepareOnly) return null;
+    if (!prepareOnly && this.needsPreparation(sources)) throw new Error("Prepare the search index before checking claims.");
     const preparationUsage: DeepUsage[] = [];
     const usage: DeepUsage[] = [];
     let preparationMs = 0;
     let offer: Evidence[] = [];
-    let expanded = false;
     let strategy: DeepResult["retrieval"]["strategy"] = "full";
     const warnings: string[] = [];
-    let queries: string[] = [];
+    if (sparsePages) warnings.push(`${sparsePages} PDF page(s) contain very little extractable text. Check the original for scans, diagrams or missing content.`);
     const indexes: PreparedIndex[] = [];
     let vectors: Float32Array | undefined;
     const base = { answer, atomic, consent: true as const };
     if (!full) {
       const started = performance.now();
+      const generation = persistent && prepareOnly ? await import("./cache").then(({ cacheGeneration }) =>
+        cacheGeneration()).catch(() => undefined) : undefined;
       const entries: Prepared[] = [];
       for (const group of groups.values()) {
         const existing = this.prepared.get(group[0].sourceId);
@@ -189,33 +229,35 @@ export class DeepSession {
         throw new Error("The combined reference exceeds Deep’s search index limit.");
       for (const entry of entries) {
         if (!entry.index.vectors && !entry.example) {
-          stage?.("Building search index…");
           const chunks = entry.index.chunks;
           const pending = (entry.pending ??= { vectors: new Float32Array(chunks.length * EMBEDDING_DIMENSIONS), completed: 0 });
           for (let i = pending.completed; i < chunks.length; i += DEEP_LIMITS.batch) {
+            stage?.(`Preparing search index · page chunks ${pending.completed}/${chunks.length}`);
             const batch = chunks.slice(i, i + DEEP_LIMITS.batch);
-            const result = await embeddings(batch.map(embeddingText), signal);
+            const result = await embeddings(this.endpoint, batch.map(embeddingText), signal);
             preparationUsage.push(result.usage);
+            onPreparationUsage?.(result.usage);
             pending.vectors.set(result.vectors, i * EMBEDDING_DIMENSIONS);
             pending.completed += batch.length;
           }
           signal.throwIfAborted();
           entry.index = { chunks, vectors: pending.vectors };
           entry.pending = undefined;
-          if (persistent) {
+          if (generation !== undefined) {
             await import("./cache").then(({ saveIndex }) =>
-              saveIndex(entry.key, entry.index, new Set([...this.prepared.values()].map(({ key }) => key))),
+              saveIndex(entry.key, entry.index, new Set([...this.prepared.values()].map(({ key }) => key)), generation, signal),
             ).catch(() => warnings.push("The prepared index could only be kept in this session."));
           }
         }
         indexes.push(entry.index);
       }
       preparationMs = performance.now() - started;
-      stage?.("Finding relevant evidence…");
-      queries = provisionalQueries(answer);
+      if (prepareOnly) return null;
+      stage?.("Finding evidence…");
+      const queries = provisionalQueries(answer);
       if (queries.length > DEEP_LIMITS.queryCount) throw new Error("This answer requires too many search queries.");
       if (indexes.some((item) => item.vectors)) {
-        const result = await embeddings(queries, signal);
+        const result = await embeddings(this.endpoint, queries, signal);
         usage.push(result.usage);
         vectors = result.vectors;
         strategy = "hybrid";
@@ -224,54 +266,63 @@ export class DeepSession {
       }
       if (indexes.some((item) => !item.vectors))
         warnings.push("At least one example has a keyword index only.");
-      offer = await work<Evidence[]>({ type: "search", indexes, queries, vectors, expanded }, signal);
-      if (!offer.length) offer = indexes.flatMap(({ chunks }) => chunks[0]?.evidence ?? []);
+      offer = await work<Evidence[]>({ type: "search", indexes, queries, vectors, expanded: false }, signal);
     }
 
-    async function check(request: DeepRequest) {
-      const checked = await post<DeepResult>(request, signal);
+    const check = async (request: DeepRequest) => {
+      const checked = await post<DeepResult>(this.endpoint, request, signal);
       usage.push(...checked.usage);
       return checked;
-    }
+    };
     stage?.("Checking claims…");
-    let result = await check(full ? { ...base, operation: "full", sources: [...sources] } :
-      { ...base, operation: "retrieved", evidence: offer });
-    const needsRepair = result.claims.some(({ unresolved }) => unresolved);
-    const needsMore = !full && result.claims.some(({ verdict }) => verdict === "uncertain" || verdict === "contradicted");
-    if (needsRepair || needsMore) {
-      stage?.("Investigating conflicting or incomplete evidence…");
-      const more = full ? offer : await work<Evidence[]>({ type: "search", indexes, queries, vectors, expanded: true }, signal);
-      const novel = more.some(({ passageId }) => !offer.some((item) => item.passageId === passageId));
-      if (novel || needsRepair) {
-        try {
-          const second = await check(full ? { ...base, operation: "full", sources: [...sources] } :
-            { ...base, operation: "retrieved", evidence: novel ? more : offer });
-          result = second;
-          if (novel) { offer = more; expanded = true; }
-        } catch (error) {
-          signal.throwIfAborted();
-          if (error instanceof DeepRequestError && error.usage) usage.push(error.usage);
-          warnings.push("A follow-up check failed. Review the initial findings.");
-          result = { ...result, decision: "review" };
-        }
+    const request: DeepRequest = full ? { ...base, operation: "full",
+      partialReference: sparsePages ? true : undefined,
+      sources: sources.map(({ sourceId, page, text }) => ({ sourceId, page, text })),
+    } :
+      { ...base, operation: "retrieved", evidence: offer };
+    let result = await check(request);
+    const attempted = result.usage.some(({ providerRequests }) => providerRequests > 0);
+    if (attempted && result.validation.affected.length && (full || offer.length)) {
+      stage?.("Repairing incomplete judgments…");
+      try {
+        const second = await check({ ...request, targets: result.validation.affected });
+        const repaired = new Map(second.claims.filter(({ unresolved }) => !unresolved).map((claim) => [claim.id, claim]));
+        const claims = result.claims.map((claim) => claim.unresolved ? repaired.get(claim.id) ?? claim : claim);
+        const complete = second.validation.complete && !claims.some(({ unresolved }) => unresolved)
+          && !result.validation.issues.some((issue) => issue === "unknown-statement" || issue === "row-limit");
+        const validation = {
+          complete,
+          issues: complete ? [] : [...new Set([...result.validation.issues, ...second.validation.issues])],
+          affected: second.validation.affected,
+        };
+        result = {
+          ...result, claims, validation,
+          attempts: [...(result.attempts ?? []), ...(second.attempts ?? [])],
+          ...summarizeClaims(claims, result.coverage, complete),
+        };
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error instanceof DeepRequestError && error.usage) usage.push(error.usage);
+        warnings.push("The targeted follow-up failed. The initial findings are still shown.");
       }
     }
     stage?.("Validating results…");
     signal.throwIfAborted();
     const ids = new Set<string>();
-    const sent = new Set(offer.map(({ passageId }) => passageId));
-    if (result.mode !== "deep" || result.coverage !== (full ? "full" : "retrieved") ||
+    if (result.mode !== "deep" || result.coverage !== (full && !sparsePages ? "full" : "retrieved") ||
       result.claims.some((claim) => {
         if (ids.has(claim.id)) return true;
         ids.add(claim.id);
         return claim.start < 0 || claim.end > answer.length || claim.end <= claim.start ||
           claim.id !== `claim:${claim.start}:${claim.end}` ||
           answer.slice(claim.start, claim.end) !== claim.text ||
-          claim.evidence.some((item) => !validEvidence(sources, item) || (!full && !sent.has(item.passageId)));
+          [...claim.evidence, ...(claim.context ?? [])].some((item) => !validEvidence(sources, item) ||
+            (!full && !offer.some((parent) => parent.sourceId === item.sourceId && parent.page === item.page &&
+              parent.start <= item.start && parent.end >= item.end)));
       })) throw new Error("Deep’s evidence did not match the original local sources. Run the check again.");
     return {
       ...result, usage, warnings: [...result.warnings, ...warnings],
-      retrieval: { ...result.retrieval, strategy, preparationMs, preparationUsage, expanded },
+      retrieval: { ...result.retrieval, strategy, preparationMs, preparationUsage },
     };
   }
 }
