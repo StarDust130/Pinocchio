@@ -8,7 +8,7 @@ Built for the SafeAI **Grounded or not** take-home. The goal is a small, trustwo
 
 ## 🚦 Current status
 
-Phase 0 — setup complete. The initial GitHub CI run for `b83d188` passed. The current engine is a sentence-matching baseline, not a complete claim-level evaluator. Quick mode exists in limited form; all other features below are planned, not shipped.
+Phase 1 delivers the Quick evaluator, a text-file CLI, and a basic playground. Quick checks facts against the supplied reference using deterministic rules. See [known limitations](docs/limitations.md) for the kinds of statements it can verify and when it abstains.
 
 ## 🚀 Run locally
 
@@ -19,7 +19,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. No API key or model download is needed for the baseline.
+Open http://localhost:3000 to edit the reference and answer, run a local evaluation, and inspect the verdicts and source quotes. Quick works without an API key or a model download. Run the CLI from the repository root by pointing it at two UTF-8 text files.
 
 ```bash
 npm run evaluate -- --reference datasets/policy.txt --answer datasets/answer.txt
@@ -30,30 +30,27 @@ npm run build
 
 ## 🔍 What does it do?
 
-Reference: Returns are allowed within 30 days. Used products cannot be returned.
+The bundled CLI example uses a 30-day returns policy. Its answer repeats the 30-day rule, claims a 60-day window, and claims that customers receive free replacements.
 
-AI answer: Returns are allowed within 30 days. Used products can be returned. Refunds are instant.
-
-| Claim | Target verdict |
+| Claim | Quick verdict |
 | --- | --- |
-| Returns within 30 days | Supported |
-| Used products can be returned | Contradicted |
-| Instant refunds | Unsupported |
+| Returns are allowed within 30 days. | Supported |
+| Returns are allowed within 60 days. | Contradicted |
+| Customers receive free replacements. | Unsupported |
 
-This is an illustrative target, not a measured result from the current baseline. A fourth verdict, **uncertain**, means the checker cannot reliably decide.
+Quick also returns **uncertain** when it cannot resolve the evidence. Each reported quote includes a source ID, passage ID, and half-open offsets into the original text. Claim offsets point into the answer. Both use JavaScript UTF-16 indices.
 
 ## 🧠 How it works
 
 ```text
 Reference + AI answer
   → extract claims and source passages
-  → find relevant evidence
-  → verify each claim
-  → validate evidence and choose verdicts
-  → return scores, reasons and a decision
+  → scan all reference passages for each claim
+  → compare matching facts and check for conflicting context
+  → return verdicts, original evidence, reasons and counts
 ```
 
-The evaluator is independent of the web UI. The CLI, Playground, Sandbox and benchmark will share the same core engine.
+The CLI and playground use the same framework-independent TypeScript evaluator.
 
 | Mode | Plan |
 | --- | --- |
@@ -61,11 +58,11 @@ The evaluator is independent of the web UI. The CLI, Playground, Sandbox and ben
 | 🧠 Semantic | Rules + optional quantized local NLI model. |
 | 🔬 Deep | Rules + hosted Jev decision model, with selective LLM escalation. |
 
-Groundedness is the fraction of extracted factual claims that are supported, not a probability of truth. No factual claims means N/A. Relevance and completeness require extra inputs and are separate scores. A serious contradiction must not be hidden by a good average score.
+Groundedness is the fraction of extracted factual claims that are supported. The detailed verdicts show what is contradicted, unsupported, or uncertain even when the fraction is high. An answer with zero extracted factual claims has a score of N/A.
 
 ## 🧪 Planned product
 
-- **Playground:** editable examples, pasted text, text-based PDFs, evidence highlights and report export.
+- **Playground enhancements** include text-based PDFs, evidence highlights and report export.
 - **Agent Sandbox:** real AI answers, strict/balanced/stress-test profiles, monitoring and bounded guardrails.
 - **Benchmark Lab:** human-reviewed examples, measured accuracy, false acceptance, abstention, latency and cost; inspect failures.
 
