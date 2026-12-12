@@ -1032,6 +1032,20 @@ summary {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+.evidence-flash {
+  animation: evidence-flash 1.5s ease-out;
+  scroll-margin-block: 5rem;
+}
+@keyframes evidence-flash {
+  0%, 100% { outline: 0 solid transparent; }
+  20%, 55% {
+    outline: 4px solid color-mix(in srgb, var(--match) 45%, transparent);
+    outline-offset: 3px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .evidence-flash { animation: none; }
+}
 .technical {
   color: var(--muted-foreground);
   font-size: 12px;
