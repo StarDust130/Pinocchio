@@ -8,12 +8,13 @@ import {
   INDEX_VERSION,
 } from "../src/deep/contracts.ts";
 import { deepExamples, type Challenge } from "../src/deep/examples.ts";
-import { embeddingText, prepareChunks } from "../src/deep/retrieval.ts";
+import { embeddingText, indexInput, prepareChunks } from "../src/deep/retrieval.ts";
 import { extractPdfPages } from "../src/lib/read-pdf.ts";
 import { embedDeep } from "../src/server/deep-gateway.ts";
 import type { Verdict } from "../src/engine/types.ts";
 
 const includeEmbeddings = process.argv.includes("--embed");
+const indexesOnly = process.argv.includes("--indexes-only");
 const hash = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
 const verdicts = new Set<Verdict>([
@@ -177,12 +178,25 @@ const gold = [...entries.values()].map(({ challenge, labels }) => {
   };
 });
 if (errors.length) throw new Error(errors.join("\n"));
-await writeFile(
+if (includeEmbeddings) {
+  const payloadBytes = files.reduce((total, { chunks }) =>
+    total + chunks.reduce((bytes, chunk) => bytes + Buffer.byteLength(embeddingText(chunk)), 0), 0);
+  const batches = files.reduce((total, { chunks }) => total + Math.ceil(chunks.length / DEEP_LIMITS.batch), 0);
+  // Estimate conservatively at one token per UTF-8 byte and the published
+  // $0.03/M input-token price for the pinned Vertex model.
+  const estimatedCeilingUsd = payloadBytes * 0.03 / 1_000_000;
+  if (batches > 24 || estimatedCeilingUsd > 0.03)
+    throw new Error("Example indexing exceeds this script’s 24-batch / $0.03 estimated budget.");
+  console.log(JSON.stringify({ operation: "index-plan", batches, payloadBytes, estimatedCeilingUsd }));
+}
+if (!indexesOnly) await writeFile(
   "datasets/deep/challenge-labels.json",
   JSON.stringify(gold, null, 2) + "\n",
 );
 
+let knownCost = 0;
 for (const { example, base, fingerprint, pageData, chunks } of files) {
+  const inputSha256 = hash(Buffer.from(indexInput(chunks)));
   const expectedSize =
     chunks.length * EMBEDDING_DIMENSIONS * Float32Array.BYTES_PER_ELEMENT;
   const previous = await readFile(base + ".index.json", "utf8")
@@ -192,12 +206,14 @@ for (const { example, base, fingerprint, pageData, chunks } of files) {
   if (
     previous?.version === INDEX_VERSION &&
     previous?.fingerprint === fingerprint &&
+    previous?.inputSha256 === inputSha256 &&
     previous?.vectorBytes === expectedSize
   ) {
     const previousVectors = await readFile(base + ".f32").catch(() => null);
     if (
       previousVectors?.byteLength === expectedSize &&
-      hash(previousVectors) === previous.vectorSha256
+      hash(previousVectors) === previous.vectorSha256 &&
+      hash(Buffer.from(inputSha256 + ":" + previous.vectorSha256)) === previous.vectorIndexSha256
     )
       vectorSha256 = previous.vectorSha256;
   }
@@ -224,6 +240,8 @@ for (const { example, base, fingerprint, pageData, chunks } of files) {
           : tokens + usage.inputTokens;
       cost =
         cost === null || usage.costUsd === null ? null : cost + usage.costUsd;
+      if (usage.costUsd !== null) knownCost += usage.costUsd;
+      if (knownCost >= 0.03) throw new Error("Example indexing reached its $0.03 recorded spend limit.");
       for (const vector of embeddings) {
         const norm = Math.hypot(...vector);
         for (const value of vector) {
@@ -248,8 +266,10 @@ for (const { example, base, fingerprint, pageData, chunks } of files) {
     version: INDEX_VERSION,
     fingerprint,
     pageData,
+    inputSha256,
     vectorBytes: vectorSha256 ? expectedSize : undefined,
     vectorSha256,
+    vectorIndexSha256: vectorSha256 ? hash(Buffer.from(inputSha256 + ":" + vectorSha256)) : undefined,
     chunks: chunks.map(
       ({ evidence: { sourceId, page, start, end, passageId }, heading }) => ({
         sourceId,
@@ -265,7 +285,7 @@ for (const { example, base, fingerprint, pageData, chunks } of files) {
     challenge.documentIds.includes(example.id) ? [challenge] : [],
   );
   await writeFile(base + ".index.json", JSON.stringify(index) + "\n");
-  await writeFile(base + ".challenges.json", JSON.stringify(challenges) + "\n");
+  if (!indexesOnly) await writeFile(base + ".challenges.json", JSON.stringify(challenges) + "\n");
   console.log(
     `${example.id} · ${pageData.length} selectable pages · ${chunks.length} chunks · ${vectorSha256 ? "Gateway vectors" : "keyword index"}`,
   );
