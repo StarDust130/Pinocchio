@@ -1,5 +1,6 @@
 import type {
   ClaimResult,
+  DeepResult,
   EvaluationInput,
   Evidence,
   Span,
@@ -24,7 +25,7 @@ export type Engine = {
   check: (
     input: EvaluationInput,
     signal: AbortSignal,
-  ) => ClaimResult[] | Promise<ClaimResult[]>;
+  ) => ClaimResult[] | DeepResult | Promise<ClaimResult[] | DeepResult>;
   close?: () => void | Promise<void>;
 };
 type Outcome = "missing" | "error" | "not-run";
@@ -43,6 +44,7 @@ export type CaseRun = {
   unresolved: number;
   samplesMs: number[];
   errors: string[];
+  deepChecks?: Omit<DeepResult, "claims">[];
 };
 type EngineRun = {
   engine: string;
@@ -96,7 +98,7 @@ export function matchClaims(
   return { matched, extra };
 }
 
-function covers(items: readonly Evidence[], gold: Evidence) {
+function covers(items: readonly Omit<Evidence, "quote">[], gold: Evidence) {
   return items.some(
     (item) =>
       item.sourceId === gold.sourceId &&
@@ -110,7 +112,13 @@ export function claimRow(
   gold: GoldClaim,
   actual?: ClaimResult,
   absent: Outcome = "missing",
+  retrieved?: DeepResult["retrieval"]["ranges"],
 ): ClaimRow {
+  const technicalFailure = actual?.verifiedBy === "judge" && actual.status && actual.status !== "insufficient-coverage";
+  if (technicalFailure) {
+    absent = "error";
+    actual = undefined;
+  }
   const assessed =
     actual?.verifiedBy === "nli" ? actual.assessments : undefined;
   return {
@@ -118,7 +126,9 @@ export function claimRow(
     actual,
     outcome: actual ? "predicted" : absent,
     retrieved:
-      gold.evidence.length && assessed?.length
+      retrieved && gold.evidence.length
+        ? gold.evidence.every((entry) => covers(retrieved, entry))
+        : gold.evidence.length && assessed?.length
         ? gold.evidence.every((entry) =>
             covers(
               assessed.flatMap(({ evidence }) => evidence),
@@ -186,6 +196,23 @@ export function summarize(cases: readonly CaseRun[], track: Track) {
   const evidenceTotal = count(
     ({ finalEvidence }) => finalEvidence !== undefined,
   );
+  const deepChecks = cases.flatMap(({ deepChecks }) => deepChecks ?? []);
+  const deepUsage = deepChecks.flatMap(({ usage, retrieval }) => [...usage, ...retrieval.preparationUsage]);
+  const deep = deepChecks.length ? {
+    checks: deepChecks.length,
+    gatewayRequests: deepUsage.reduce((n, { providerRequests }) => n + providerRequests, 0),
+    knownCostUsd: deepUsage.reduce((n, { costUsd }) => n + (costUsd ?? 0), 0),
+    unknownCostOperations: deepUsage.filter(({ costUsd }) => costUsd === null).length,
+    knownInputTokens: deepUsage.reduce((n, { inputTokens }) => n + (inputTokens ?? 0), 0),
+    knownOutputTokens: deepUsage.reduce((n, { outputTokens }) => n + (outputTokens ?? 0), 0),
+    preparationSamplesMs: deepChecks.map(({ retrieval }) => retrieval.preparationMs).filter((value) => value > 0),
+    decisions: {
+      accept: deepChecks.filter(({ decision }) => decision === "accept").length,
+      reject: deepChecks.filter(({ decision }) => decision === "reject").length,
+      review: deepChecks.filter(({ decision }) => decision === "review").length,
+    },
+    extraApprovals,
+  } : undefined;
   return {
     total,
     correct,
@@ -239,6 +266,7 @@ export function summarize(cases: readonly CaseRun[], track: Track) {
     p50Ms: percentile(0.5),
     p95Ms: percentile(0.95),
     confusion,
+    ...(deep ? { deep } : {}),
   };
 }
 
@@ -327,12 +355,14 @@ export async function runBenchmark(options: {
           async function check(answer: string, atomic?: true) {
             signal.throwIfAborted();
             const start = performance.now();
-            const claims = await engine.check(
+            const output = await engine.check(
               { sources: item.sources, answer, atomic },
               signal,
             );
             const elapsed = performance.now() - start;
             signal.throwIfAborted();
+            const deep = Array.isArray(output) ? undefined : output;
+            const claims = Array.isArray(output) ? output : output.claims;
             for (const claim of claims) {
               const evidence =
                 claim.verifiedBy === "nli"
@@ -350,8 +380,13 @@ export async function runBenchmark(options: {
             }
             if (atomic && claims.length > 1)
               throw new Error("Atomic check returned multiple claims.");
-            result.samplesMs.push(elapsed);
-            return claims;
+            if (deep) {
+              const { claims: _claims, ...details } = deep;
+              void _claims;
+              (result.deepChecks ??= []).push(details);
+            }
+            result.samplesMs.push(Math.max(0, elapsed - (deep?.retrieval.preparationMs ?? 0)));
+            return { claims, retrieved: deep?.retrieval.ranges };
           }
           function recordError(error: unknown) {
             if (signal.aborted) return;
@@ -362,7 +397,7 @@ export async function runBenchmark(options: {
             for (const [index, gold] of item.claims.entries()) {
               if (signal.aborted) break;
               try {
-                const [actual] = await check(gold.standalone, true);
+                const { claims: [actual], retrieved } = await check(gold.standalone, true);
                 if (
                   actual &&
                   (actual.start !== 0 || actual.end !== gold.standalone.length)
@@ -370,7 +405,7 @@ export async function runBenchmark(options: {
                   throw new Error(
                     "Atomic prediction does not cover the standalone claim.",
                   );
-                result.claims[index] = claimRow(gold, actual);
+                result.claims[index] = claimRow(gold, actual, "missing", retrieved);
               } catch (error) {
                 recordError(error);
                 if (!signal.aborted)
@@ -379,18 +414,19 @@ export async function runBenchmark(options: {
             }
           } else {
             try {
-              const predictions = await check(item.answer);
+              const { claims: predictions, retrieved } = await check(item.answer);
               const { matched, extra } = matchClaims(
                 item.answer,
                 item.claims,
                 predictions,
               );
               result.claims = item.claims.map((gold) =>
-                claimRow(gold, matched.get(gold.id)),
+                claimRow(gold, matched.get(gold.id), "missing", retrieved),
               );
               result.extra = extra;
               result.unresolved = predictions.filter(
-                ({ ruleId }) => ruleId === "compound-claim",
+                (claim) => claim.ruleId === "compound-claim" ||
+                  (claim.verifiedBy === "judge" && claim.unresolved),
               ).length;
             } catch (error) {
               recordError(error);
