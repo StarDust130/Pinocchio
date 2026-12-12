@@ -7,7 +7,7 @@
     "node": ">=22.0.0"
   },
   "scripts": {
-    "dev": "next dev",
+    "dev": "node scripts/dev-deep.mjs --from-env",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
@@ -20,7 +20,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "npm run lint && npm run typecheck && npm test",
-    "setup:extensions": "bash scripts/install-extensions.sh"
+    "setup:extensions": "bash scripts/install-extensions.sh",
+    "dev:deep": "node scripts/dev-deep.mjs"
   },
   "dependencies": {
     "@ai-sdk/gateway": "4.0.167",
