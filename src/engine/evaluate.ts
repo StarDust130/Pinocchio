@@ -4,26 +4,33 @@ import {
   preparePassage,
   verify,
 } from "./rules.ts";
-import { isNonFactual, passages } from "./text.ts";
+import {
+  clauses,
+  isCompound,
+  isNonFactual,
+  passages,
+  type TextSpan,
+} from "./text.ts";
 import type {
   ClaimResult,
   EvaluationInput,
-  EvaluationResult,
+  QuickResult,
+  RuleClaimResult,
   SourceText,
 } from "./types.ts";
 
 export const INPUT_LIMITS = { reference: 50_000, answer: 5_000 } as const;
 
-export function evaluate(input: EvaluationInput): EvaluationResult {
+export function prepareEvaluation(
+  input: EvaluationInput,
+  splitAnswer = parsePassage,
+) {
   if (
     !input ||
     typeof input.answer !== "string" ||
     (typeof input.reference !== "string" && !Array.isArray(input.sources))
   ) {
     throw new Error("Reference and answer must be text strings.");
-  }
-  if (input.mode !== undefined && input.mode !== "quick") {
-    throw new Error("Only Quick mode is available.");
   }
   const sources: readonly SourceText[] = input.sources ?? [
     { sourceId: "reference", text: input.reference },
@@ -75,7 +82,7 @@ export function evaluate(input: EvaluationInput): EvaluationResult {
   });
   if (reference.length === 0)
     throw new Error("The reference has no text passages.");
-  const claims: ClaimResult[] = [];
+  const claims: RuleClaimResult[] = [];
   const answer = passages(input.answer);
   // A detached qualifier may apply to text on either side.
   let unresolvedAnswerScope = answer.some(
@@ -87,7 +94,7 @@ export function evaluate(input: EvaluationInput): EvaluationResult {
       unresolvedAnswerScope = true;
       continue;
     }
-    for (const { span: part, fact } of parsePassage(span)) {
+    for (const { span: part, fact } of splitAnswer(span)) {
       const finding = unresolvedAnswerScope
         ? {
             verdict: "uncertain" as const,
@@ -105,6 +112,29 @@ export function evaluate(input: EvaluationInput): EvaluationResult {
     }
   }
 
+  return { sources, reference, claims };
+}
+
+export function splitSemanticAnswer(span: TextSpan) {
+  const parsed = parsePassage(span);
+  if (
+    parsed.length !== 1 ||
+    !isCompound(span.text) ||
+    /[:?!“”"()]|\b(?:if|unless|except|only|because|although|provided|when|while|after|before|without|under|must|may|can|cannot|not|never|no)\b/iu.test(
+      span.text,
+    )
+  )
+    return parsed;
+  const parts = clauses(span);
+  const standalone =
+    /^(?:the|a|an)\s+[\p{L}\d -]+?\s+(?:is|are|was|were|has|have|shows?|indicates?|contains?|opens?|closes?)\s+\S/iu;
+  return parts.length > 1 &&
+    parts.every((part) => standalone.test(part.text) && !isCompound(part.text))
+    ? parts.flatMap(parsePassage)
+    : parsed;
+}
+
+export function countClaims(claims: readonly ClaimResult[]) {
   const counts = {
     supported: 0,
     contradicted: 0,
@@ -112,6 +142,15 @@ export function evaluate(input: EvaluationInput): EvaluationResult {
     uncertain: 0,
   };
   for (const claim of claims) counts[claim.verdict]++;
+  return counts;
+}
+
+export function evaluate(input: EvaluationInput): QuickResult {
+  if (input?.mode !== undefined && input.mode !== "quick") {
+    throw new Error("Only Quick mode is available.");
+  }
+  const { claims } = prepareEvaluation(input);
+  const counts = countClaims(claims);
   const warnings = [
     "Quick uses bounded rules. Paraphrases, implicit context and complex conditions may be unresolved.",
   ];
