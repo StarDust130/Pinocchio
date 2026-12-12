@@ -13,18 +13,20 @@
 
 The current engine is a baseline. Installed model packages do not mean their features work yet.
 
-## 🔎 Phase 1 — Core assignment (next, required)
+## ✅ Phase 1 — Core assignment (complete)
 
 **Learn:** Groundedness, atomic claims, evidence, rules and abstention. The evaluator checks existing answers, not a chatbot.
 
-- [ ] Write manually labeled supported, unsupported and mixed examples; keep real expected labels separate from baseline behavior.
-- [ ] Define the shared input/output contract, including claim spans, source IDs/offsets, verdict, reason, evidence and warnings.
-- [ ] Split source and answer conservatively; preserve conditions, negation, entities and numbers. Expose unresolved compound claims rather than silently dropping them.
-- [ ] Scan all passages for small inputs. Add bounded retrieval only if necessary; include neighboring context and exceptions.
-- [ ] Implement narrow deterministic rules for exact facts, comparable numbers/units, explicit opposites and simple conditions. Never treat word similarity as proof. Mark clearly absent topics unsupported only within the stated rule scope; abstain on ambiguous or incomplete evidence.
-- [ ] Aggregate supported/contradicted/unsupported/uncertain; compute supported fraction, with N/A for zero claims. Return reasons and real quotes, not fabricated evidence.
-- [ ] Test the three required cases, unseen policies, negation, number mismatch, exceptions, conflicting text and empty input. Replace the baseline expectation workaround only when the actual behavior is fixed.
-- [ ] Keep the function and CLI working without hosted APIs or model downloads. Update limitations and quick-start docs.
+- ✅ Write manually labeled supported, unsupported and mixed examples; keep real expected labels separate from baseline behavior.
+- ✅ Define the shared input/output contract, including claim spans, source IDs/offsets, verdict, reason, evidence and warnings.
+- ✅ Split source and answer conservatively; preserve conditions, negation, entities and numbers. Expose unresolved compound claims rather than silently dropping them.
+- ✅ Scan all passages for small inputs. Add bounded retrieval only if necessary; include neighboring context and exceptions.
+- ✅ Implement narrow deterministic rules for exact facts, comparable numbers/units, explicit opposites and simple conditions. Never treat word similarity as proof. Mark clearly absent topics unsupported only within the stated rule scope; abstain on ambiguous or incomplete evidence.
+- ✅ Aggregate supported/contradicted/unsupported/uncertain; compute supported fraction, with N/A for zero claims. Return reasons and real quotes, not fabricated evidence.
+- ✅ Test the three required cases, unseen policies, negation, number mismatch, exceptions, conflicting text and empty input. Replace the baseline expectation workaround only when the actual behavior is fixed.
+- ✅ Keep the function and CLI working without hosted APIs or model downloads. Update limitations and quick-start docs.
+
+Phase 1 was verified with the full test suite, typecheck, lint, production build, CLI smoke checks, and the basic playground flow.
 
 **Done when:** all three required cases meet their true labels, quotes match source offsets, tests and build pass, and a reviewer can run the CLI with one command after `npm ci`. A mixed answer has distinct claim verdicts. Document gaps. Save a core commit (suggested: `feat: complete core groundedness checker`).
 
@@ -63,16 +65,16 @@ The current engine is a baseline. Installed model packages do not mean their fea
 
 **Learn:** Specialized decision APIs, LLM judges, structured outputs, cost and failure handling.
 
-- [ ] Server-only Next.js route + provider adapters; verify current AI SDK/Gateway decision interface and Jev availability. Pin compatible versions; do not assume experimental APIs work.
-- [ ] Rules first, Jev for unresolved bounded classification; optional LLM for complex claim extraction and hard cases. Judge gets source text as untrusted data, not instructions.
+- [ ] Server-only Next.js route + provider adapters; verify the current [Vercel AI Gateway](https://vercel.com/ai-gateway) decision interface and availability of `liquid/d1.3-ultra`. Pin compatible versions; do not assume experimental APIs work.
+- [ ] Rules first, `liquid/d1.3-ultra` via Vercel AI Gateway for unresolved bounded classification; optional LLM for complex claim extraction and hard cases. Judge gets source text as untrusted data, not instructions.
 - [ ] Validate schemas, exact evidence IDs/quotes and input bounds. Distinguish not-found evidence from failed retrieval and provider errors.
 - [ ] Decision policy separates factual verdicts from accept/reject/review. Uncertain/high-risk claims do not silently pass; no automatic approval from an average score.
 - [ ] Keep hosted mode off until server-side secrets, real platform/persistent rate limiting, spending controls, timeout, bounded retry, privacy notice and explicit consent work. Limit payload, claims and provider calls. Never log private text by default.
 - [ ] Record actual model, latency, usage/cost (or unknown), escalation and failures. No silent mode downgrade.
 
-**Done when:** hosted calls actually work with a configured key, mocked failures are tested, abuse protections are verified before public activation, and no-key users can still use Quick. If Jev is unavailable or budget is missing, keep Deep disabled and document it rather than fake results.
+**Done when:** hosted calls actually work with a configured key, mocked failures are tested, abuse protections are verified before public activation, and no-key users can still use Quick. If `liquid/d1.3-ultra` is unavailable or budget is missing, keep Deep disabled and document it rather than fake results.
 
-**Explain it yourself:** When is Jev preferable to a generative judge? When would we escalate? Why are probabilities not guarantees? How do Vercel Functions protect the key?
+**Explain it yourself:** When is `liquid/d1.3-ultra` preferable to a generative judge? When would we escalate? Why are probabilities not guarantees? How do Vercel Functions protect the key?
 
 ## 📊 Phase 5 — Benchmark Lab (evaluate our evaluator)
 
