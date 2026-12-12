@@ -6,7 +6,7 @@ import {
   type TextSpan,
 } from "./text.ts";
 import { amount, parseQuantity, quantity, type Quantity } from "./quantity.ts";
-import type { ClaimResult, Evidence, SourceText } from "./types.ts";
+import type { Evidence, RuleClaimResult, SourceText } from "./types.ts";
 
 type Permission = {
   kind: "permission";
@@ -20,7 +20,10 @@ type Fact =
   | ({ kind: "scalar"; key: string } & Quantity)
   | { kind: "provision"; key: string };
 type ParsedPassage = { span: TextSpan; fact: Fact | null };
-type Finding = Pick<ClaimResult, "verdict" | "ruleId" | "reason" | "evidence">;
+type Finding = Pick<
+  RuleClaimResult,
+  "verdict" | "ruleId" | "reason" | "evidence"
+>;
 
 const contextual =
   /\b(?:if|unless|except|exception\w*|only|exclusively|however|otherwise|subject to|provided that|as long as|depending|despite|instead|although|unavailable|ineligible|exclud(?:e[ds]?|ing)|exempt|prohibited|forbidden|waiv\w*|override\w*|must|required|cannot|never|not|no|disallowed|appl(?:y|ies) to|limited to|restricted to|restrictions?)\b|n['’]t\b/iu;
@@ -162,7 +165,7 @@ export function parsePassage(span: TextSpan): ParsedPassage[] {
   return independent ? parsed : [{ span, fact: null }];
 }
 
-function terms(text: string): Set<string> {
+export function terms(text: string): Set<string> {
   return new Set(
     (text.toLowerCase().match(/\p{L}+/gu) ?? [])
       .filter((word) => word.length >= 3 && !ignoredTerms.has(word))
