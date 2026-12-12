@@ -10,7 +10,7 @@ import {
 import type { DeepWork } from "./deep.worker";
 
 export type DeepStage = "Preparing sections…" | `Preparing search index · page chunks ${number}/${number}` |
-  "Finding evidence…" | "Checking claims…" | "Repairing incomplete judgments…" | "Validating results…";
+  "Finding evidence…" | "Checking claims…" | "Repairing incomplete judgments…" | "Expanding evidence search…" | "Validating results…";
 
 export class DeepRequestError extends Error {
   constructor(message: string, readonly status: number, readonly usage?: DeepUsage) { super(message); }
@@ -94,7 +94,7 @@ export class DeepSession {
 
   documentStatus(id: string) {
     const entry = this.prepared.get(id);
-    if (entry?.index.vectors) return "Indexed";
+    if (entry?.index.vectors) return "Hybrid ready";
     if (entry?.example) return "Keyword index";
     if (entry?.pending?.completed) return "Index paused";
     return "Text ready";
@@ -209,6 +209,8 @@ export class DeepSession {
     const usage: DeepUsage[] = [];
     let preparationMs = 0;
     let offer: Evidence[] = [];
+    let expanded = false;
+    let queries: string[] = [];
     let strategy: DeepResult["retrieval"]["strategy"] = "full";
     const warnings: string[] = [];
     if (sparsePages) warnings.push(`${sparsePages} PDF page(s) contain very little extractable text. Check the original for scans, diagrams or missing content.`);
@@ -254,7 +256,7 @@ export class DeepSession {
       preparationMs = performance.now() - started;
       if (prepareOnly) return null;
       stage?.("Finding evidence…");
-      const queries = provisionalQueries(answer);
+      queries = provisionalQueries(answer);
       if (queries.length > DEEP_LIMITS.queryCount) throw new Error("This answer requires too many search queries.");
       if (indexes.some((item) => item.vectors)) {
         const result = await embeddings(this.endpoint, queries, signal);
@@ -282,24 +284,45 @@ export class DeepSession {
       { ...base, operation: "retrieved", evidence: offer };
     let result = await check(request);
     const attempted = result.usage.some(({ providerRequests }) => providerRequests > 0);
-    if (attempted && result.validation.affected.length && (full || offer.length)) {
-      stage?.("Repairing incomplete judgments…");
+    const statementIds = statements(answer, atomic);
+    const insufficient = !full ? result.claims.flatMap((claim) => {
+      if (claim.verdict !== "uncertain" || (claim.unresolved && claim.status !== "insufficient-coverage")) return [];
+      const span = statementIds.find(({ start, end }) => start === claim.start && end === claim.end);
+      return span ? [span.id] : [];
+    }) : [];
+    const repair = attempted ? result.validation.affected : [];
+    if (repair.length || insufficient.length) {
       try {
-        const second = await check({ ...request, targets: result.validation.affected });
-        const repaired = new Map(second.claims.filter(({ unresolved }) => !unresolved).map((claim) => [claim.id, claim]));
-        const claims = result.claims.map((claim) => claim.unresolved ? repaired.get(claim.id) ?? claim : claim);
-        const complete = second.validation.complete && !claims.some(({ unresolved }) => unresolved)
-          && !result.validation.issues.some((issue) => issue === "unknown-statement" || issue === "row-limit");
-        const validation = {
-          complete,
-          issues: complete ? [] : [...new Set([...result.validation.issues, ...second.validation.issues])],
-          affected: second.validation.affected,
-        };
-        result = {
-          ...result, claims, validation,
-          attempts: [...(result.attempts ?? []), ...(second.attempts ?? [])],
-          ...summarizeClaims(claims, result.coverage, complete),
-        };
+        let followUp = request;
+        let targets = repair;
+        if (insufficient.length && request.operation === "retrieved") {
+          stage?.("Expanding evidence search…");
+          const wider = await work<Evidence[]>({ type: "search", indexes, queries, vectors, expanded: true }, signal);
+          if (wider.some((item) => !offer.some((previous) => previous.passageId === item.passageId))) {
+            offer = wider;
+            expanded = true;
+            followUp = { ...request, evidence: offer };
+            targets = [...new Set([...repair, ...insufficient])];
+          }
+        }
+        if (targets.length) {
+          if (!expanded) stage?.("Repairing incomplete judgments…");
+          const second = await check({ ...followUp, targets });
+          const repaired = new Map(second.claims.filter(({ unresolved }) => !unresolved).map((claim) => [claim.id, claim]));
+          const claims = result.claims.map((claim) => claim.verdict === "uncertain" ? repaired.get(claim.id) ?? claim : claim);
+          const complete = second.validation.complete && !claims.some(({ unresolved, status }) => unresolved && status !== "insufficient-coverage")
+            && !result.validation.issues.some((issue) => issue === "unknown-statement" || issue === "row-limit");
+          const validation = {
+            complete,
+            issues: complete ? [] : [...new Set([...result.validation.issues, ...second.validation.issues])],
+            affected: second.validation.affected,
+          };
+          result = {
+            ...result, claims, validation, retrieval: expanded ? second.retrieval : result.retrieval,
+            attempts: [...(result.attempts ?? []), ...(second.attempts ?? [])],
+            ...summarizeClaims(claims, result.coverage, complete),
+          };
+        }
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof DeepRequestError && error.usage) usage.push(error.usage);
@@ -322,7 +345,7 @@ export class DeepSession {
       })) throw new Error("Deep’s evidence did not match the original local sources. Run the check again.");
     return {
       ...result, usage, warnings: [...result.warnings, ...warnings],
-      retrieval: { ...result.retrieval, strategy, preparationMs, preparationUsage },
+      retrieval: { ...result.retrieval, strategy, preparationMs, preparationUsage, expanded },
     };
   }
 }
