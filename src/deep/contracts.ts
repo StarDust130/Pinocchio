@@ -23,7 +23,8 @@ export const DEEP_LIMITS = {
 export const EMBEDDING_MODEL = "google/text-embedding-005";
 export const EMBEDDING_DIMENSIONS = 768;
 export const JUDGE_MODEL = "google/gemini-2.5-flash-lite";
-export const INDEX_VERSION = "deep-v1:pdfjs-6.5.438:1800:340:google/text-embedding-005:768";
+export const DEEP_STORAGE_PREFERENCE = "pinocchio-deep-remember";
+export const INDEX_VERSION = "deep-v2:pdfjs-6.5.438:sections-1800-340:google/text-embedding-005:768:f32le";
 export const byteLength = (text: string) => new TextEncoder().encode(text).length;
 
 const sourceAddress = {
@@ -64,15 +65,17 @@ const base = {
   consent: z.literal(true),
   answer: z.string().min(1).max(INPUT_LIMITS.answer).refine((value) => !!value.trim()),
   atomic: z.literal(true).optional(),
+  targets: z.array(z.string().regex(/^s[1-9]\d?$/u)).min(1).max(DEEP_LIMITS.claims).optional(),
 };
 export const deepRequestSchema = z.discriminatedUnion("operation", [
   z.strictObject({
     ...base, operation: z.literal("full"),
+    partialReference: z.literal(true).optional(),
     sources: z.array(sourceSchema).min(1).max(DEEP_LIMITS.combinedPages + DEEP_LIMITS.documents + 1),
   }),
   z.strictObject({
     ...base, operation: z.literal("retrieved"),
-    evidence: z.array(evidenceSchema).min(1).max(64),
+    evidence: z.array(evidenceSchema).max(64),
   }),
   z.strictObject({
     operation: z.literal("embed"), consent: z.literal(true),
