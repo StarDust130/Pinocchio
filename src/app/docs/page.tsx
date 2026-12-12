@@ -75,6 +75,32 @@ export default function Docs() {
         Pinocchio checks the claims in an AI answer against the reference
         material you provide. Your sources and answer stay in your browser.
       </p>
+      <section
+        id="benchmark"
+        className="mode-doc"
+        aria-labelledby="benchmark-guide"
+      >
+        <header>
+          <h2 id="benchmark-guide">📊 How Benchmark Lab scores the checker</h2>
+        </header>
+        <p>
+          Groundedness counts the claims a checker supports in one answer.
+          Benchmark accuracy counts the verdicts that agree with the gold labels
+          across a set of tests, including missing claims in the denominator.
+        </p>
+        <p>
+          End-to-end runs start with a complete answer. Standalone runs give
+          each prepared claim straight to the verifier. Correctly detecting a
+          contradiction or genuine uncertainty counts as a pass.
+        </p>
+        <p>
+          The examples and gold labels are synthetic and AI-authored. They still
+          need human review. Held-out cases stay separate from the cases we use
+          to improve the engines. The saved report ran on Node CPU. New local
+          runs use your browser, including WASM for Semantic.
+        </p>
+        <Link href="/benchmark">Open Benchmark Lab ↗</Link>
+      </section>
       <section id="modes" className="mode-docs" aria-labelledby="modes-title">
         <h2 id="modes-title">How it works</h2>
         <nav aria-label="Jump to an evaluation mode">
