@@ -1,5 +1,5 @@
 import { Menu } from "@base-ui/react/menu";
-import { Ellipsis, Eye } from "lucide-react";
+import { ArrowUpRight, Ellipsis, Eye } from "lucide-react";
 import { lazy, Suspense, useRef, useState } from "react";
 import { Upload } from "@/components/animate-ui/icons/upload";
 import type { Evidence, SourceText, Verdict } from "@/engine";
@@ -9,7 +9,7 @@ import {
   type ReferenceDocument,
 } from "@/lib/documents";
 
-export type SourceAddress = Pick<SourceText, "sourceId" | "page">;
+export type SourceAddress = Pick<SourceText, "sourceId" | "page"> & { citation?: true };
 
 const SourceViewer = lazy(() =>
   import("./source-viewer").then(({ SourceViewer }) => ({
@@ -60,8 +60,11 @@ export function SourcePanel({
   limit,
   deep,
   documents,
+  documentStatus,
   viewer,
   evidence,
+  evidenceKind,
+  evidenceNavigation,
   flashEvidence,
   flashToken,
   verdict,
@@ -78,8 +81,11 @@ export function SourcePanel({
   limit: number;
   deep: boolean;
   documents: ReferenceDocument[];
+  documentStatus?: (id: string) => string;
   viewer: SourceAddress | null;
   evidence?: Evidence;
+  evidenceKind?: "proof" | "context";
+  evidenceNavigation?: { index: number; total: number; move: (step: number) => void };
   flashEvidence?: Evidence;
   flashToken: number;
   verdict?: Verdict;
@@ -97,12 +103,14 @@ export function SourcePanel({
   const [dragging, setDragging] = useState(false);
   const [expandedNotes, setExpandedNotes] = useState(false);
   const viewSource = documents.find(({ id }) => id === viewer?.sourceId);
+  const evidenceDocument = documents.find(
+    ({ id }) => id === evidence?.sourceId,
+  );
   const sourceText =
     evidence?.sourceId === "notes"
       ? notes
-      : documents
-          .find(({ id }) => id === evidence?.sourceId)
-          ?.pages.find(({ number }) => number === evidence?.page)?.text;
+      : evidenceDocument?.pages.find(({ number }) => number === evidence?.page)
+          ?.text;
   const exact =
     evidence &&
     sourceText?.slice(evidence.start, evidence.end) === evidence.quote
@@ -245,7 +253,9 @@ export function SourcePanel({
                         {item.name}
                         <small>
                           {format}
-                          {size} · Ready
+                          {size} ·{" "}
+                          {documentStatus?.(item.id) ??
+                            (deep ? "Text ready" : "Ready")}
                         </small>
                       </span>
                       <Eye
@@ -304,7 +314,33 @@ export function SourcePanel({
             </ul>
           )}
         </div>
-        {exact && (
+        {exact && evidenceKind === "proof" && deep && (
+          <div className="deep-reference-evidence">
+            <span>Selected evidence</span>
+            {evidenceDocument ? (
+              <button
+                type="button"
+                className="text-button evidence-link"
+                onClick={() =>
+                  onView({ sourceId: exact.sourceId, page: exact.page, citation: true })
+                }
+              >
+                {evidenceDocument.kind === "pdf" && exact.page !== undefined
+                  ? `Open page ${exact.page}`
+                  : "Open evidence"}
+                <ArrowUpRight size={13} aria-hidden="true" />
+              </button>
+            ) : (
+              <a
+                href="#evidence-inspector"
+                className="text-button evidence-link"
+              >
+                Review excerpt <ArrowUpRight size={13} aria-hidden="true" />
+              </a>
+            )}
+          </div>
+        )}
+        {exact && evidenceKind === "proof" && !deep && (
           <div
             tabIndex={-1}
             className="source-text inline-evidence"
@@ -363,7 +399,11 @@ export function SourcePanel({
               key={`${viewer.sourceId}:${viewer.page ?? ""}`}
               source={viewSource}
               initialPage={viewer.page}
-              evidence={evidence}
+              evidence={viewer.citation ? exact : undefined}
+              evidenceKind={viewer.citation ? evidenceKind : undefined}
+              navigation={viewer.citation ? evidenceNavigation : undefined}
+              verdict={verdict}
+              deep={deep}
               onClose={() => onView(null)}
             />
           </Suspense>
