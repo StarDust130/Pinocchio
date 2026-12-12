@@ -14,7 +14,7 @@ const serif = Instrument_Serif({
 });
 
 export const metadata: Metadata = {
-  title: "Pinocchio — Every claim needs proof",
+  title: "Pinocchio",
   description: "Find the facts behind every answer.",
   icons: { icon: "/puppet-mark.svg" },
 };
