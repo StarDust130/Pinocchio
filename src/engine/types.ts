@@ -43,6 +43,8 @@ export interface Evidence extends Span {
 
 interface ClaimFinding extends Span {
   text: string;
+  /** Standalone wording for a claim that shares a predicate with an earlier span. */
+  hypothesis?: string;
   verdict: Verdict;
   evidence: Evidence[];
   reason: string;
