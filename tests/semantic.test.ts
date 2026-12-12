@@ -6,6 +6,99 @@ const entailment = { entailment: 0.98, contradiction: 0.01, neutral: 0.01 };
 const contradiction = { entailment: 0.01, contradiction: 0.98, neutral: 0.01 };
 const neutral = { entailment: 0.01, contradiction: 0.01, neutral: 0.98 };
 
+it("checks a short reference even when the correct passage shares no terms", async () => {
+  const score = vi.fn(async (premise: string) =>
+    premise.startsWith("Bicycles") ? entailment : neutral,
+  );
+  const result = await evaluateSemantic(
+    {
+      reference: "Bicycles are prohibited. Tickets are sold upstairs.",
+      answer: "Bikes are forbidden.",
+    },
+    score,
+  );
+  expect(result.claims[0].verdict).toBe("supported");
+  expect(score).toHaveBeenCalledTimes(2);
+});
+
+it("carries a shared predicate into a separate hypothesis without changing spans", async () => {
+  const answer = "The rental includes a helmet and a lock.";
+  const score = vi.fn(async (_premise: string, hypothesis: string) =>
+    hypothesis.includes("helmet") ? entailment : neutral,
+  );
+  const result = await evaluateSemantic(
+    {
+      reference: "The rental comes with protective headgear.",
+      answer,
+    },
+    score,
+  );
+  expect(
+    result.claims.map(({ text, start, end, verdict }) => [
+      text,
+      answer.slice(start, end),
+      verdict,
+    ]),
+  ).toEqual([
+    [
+      "The rental includes a helmet",
+      "The rental includes a helmet",
+      "supported",
+    ],
+    ["a lock.", "a lock.", "unsupported"],
+  ]);
+  expect(score).toHaveBeenCalledWith(
+    "The rental comes with protective headgear.",
+    "The rental includes a lock.",
+  );
+});
+
+it.each([
+  [
+    "The east boiler heats the annex.",
+    "The west boiler heats the annex.",
+    contradiction,
+  ],
+  [
+    "The vendor delivered the parcel after payment.",
+    "Payment happened after the vendor delivered the parcel.",
+    entailment,
+  ],
+  [
+    "The renter thanked the owner.",
+    "The owner thanked the renter.",
+    contradiction,
+  ],
+  [
+    "Some guests signed the waiver.",
+    "All guests signed the waiver.",
+    contradiction,
+  ],
+])(
+  "does not trust a high score for a changed relationship (%s)",
+  async (reference, answer, scores) => {
+    const result = await evaluateSemantic(
+      { reference, answer },
+      async () => scores,
+    );
+    expect(result.claims[0].verdict).toBe("uncertain");
+  },
+);
+
+it("keeps the scope of a coordinated permission intact", async () => {
+  const answer =
+    "Members can borrow a camera and a tripod only after paying a deposit.";
+  const result = await evaluateSemantic(
+    { reference: "Members can borrow a camera.", answer },
+    async () => entailment,
+  );
+  expect(result.claims).toHaveLength(1);
+  expect(result.claims[0]).toMatchObject({
+    text: answer,
+    verdict: "uncertain",
+  });
+});
+
 it("investigates temporal wording and verifies it when the claim retains the event", async () => {
   const input = {
     reference: "A bell rings during the rehearsal.",
@@ -161,7 +254,9 @@ it("runs NLI on aligned negation without letting entailment override it", async 
 it("splits independent clauses, preserves offsets, and does not treat schedules as completed events", async () => {
   const answer =
     "The north exit is blocked, and the lifts were inspected successfully this morning.";
-  const score = vi.fn().mockResolvedValue(contradiction);
+  const score = vi.fn(async (premise: string) =>
+    premise === "The north exit is clear." ? contradiction : neutral,
+  );
   const result = await evaluateSemantic(
     {
       reference:
@@ -174,10 +269,14 @@ it("splits independent clauses, preserves offsets, and does not treat schedules 
     "contradicted",
     "unsupported",
   ]);
-  expect(score).toHaveBeenCalledExactlyOnceWith(
+  expect(score).toHaveBeenCalledWith(
     "The north exit is clear.",
     "The north exit is blocked",
   );
+  expect(score.mock.calls.map(([premise]) => premise)).toEqual([
+    "The north exit is clear.",
+    "Lift inspections are scheduled for Friday.",
+  ]);
   for (const { start, end, text } of result.claims)
     expect(answer.slice(start, end)).toBe(text);
 });
