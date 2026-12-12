@@ -231,7 +231,16 @@ export function Findings({
       aria-labelledby="findings-title"
     >
       <div className="findings-header">
-        <h2 id="findings-title">Review claims</h2>
+        <div className="findings-title-row">
+          <h2 id="findings-title">Review claims</h2>
+          <a
+            className="how-it-works-link"
+            href={`/docs#${result.mode}`}
+            aria-label={`How ${modeName} mode works`}
+          >
+            <span aria-hidden="true">🧭</span> How it works ↗
+          </a>
+        </div>
         {availableVerdicts.length > 1 && (
           <div
             className="verdict-filters"
