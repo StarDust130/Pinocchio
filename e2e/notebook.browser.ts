@@ -10,8 +10,13 @@ test("checks an example, selects evidence, exports the report and clears stale r
   await page.getByRole("button", { name: /Mixed verdicts/ }).click();
   await page.getByRole("button", { name: "Check claims" }).click();
   await expect(
-    page.getByRole("heading", { name: "Here’s what we found." }),
+    page.getByRole("heading", { name: "Review claims" }),
   ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
   await page.getByRole("link", { name: "Review claims" }).click();
   await expect(page).toHaveURL(/#evidence-inspector$/u);
   await page.getByRole("button", { name: /^Doesn’t match:/ }).click();
@@ -47,7 +52,7 @@ test("checks an example, selects evidence, exports the report and clears stale r
     .getByRole("textbox", { name: "AI answer" })
     .fill("Returns are allowed within 25 days.");
   await expect(
-    page.getByRole("heading", { name: "Here’s what we found." }),
+    page.getByRole("heading", { name: "Review claims" }),
   ).toHaveCount(0);
   await page.getByRole("textbox", { name: "AI answer" }).press("Control+Enter");
   await expect(page.getByText("0 of 1 claims verified.")).toBeVisible();
@@ -87,7 +92,9 @@ test("maps mixed PDF and TXT evidence to the right page and document", async ({
     "Source context",
   );
   await page
-    .getByRole("button", { name: "fees.pdf · Page 2", exact: true })
+    .getByRole("button", {
+      name: /View original evidence.*fees\.pdf · Page 2/u,
+    })
     .click();
   await expect(page.getByText("Extracted PDF text")).toBeVisible();
   await expect(page.locator(".source-text mark")).toHaveText(
@@ -96,7 +103,7 @@ test("maps mixed PDF and TXT evidence to the right page and document", async ({
   await expect(page.getByText("Page 2 of 2")).toBeVisible();
   await page.getByRole("button", { name: "Remove fees.pdf" }).click();
   await expect(
-    page.getByRole("heading", { name: "Here’s what we found." }),
+    page.getByRole("heading", { name: "Review claims" }),
   ).toHaveCount(0);
 });
 
@@ -240,6 +247,12 @@ test("accepts a dropped TXT, replaces it, and copies the exact source evidence",
     .getByRole("textbox", { name: "AI answer" })
     .fill("The entry fee is EUR 12.");
   await page.getByRole("button", { name: "Check claims" }).click();
+  await page
+    .getByRole("button", {
+      name: "Matches: The entry fee is EUR 12.",
+      exact: true,
+    })
+    .click();
   await page.getByRole("button", { name: "Copy original evidence" }).click();
   await expect(page.getByText("Evidence copied.")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
