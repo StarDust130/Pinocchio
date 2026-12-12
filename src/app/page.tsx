@@ -1,6 +1,26 @@
 import { Workspace } from "@/components/notebook/workspace";
 import { cases } from "@/benchmark/data";
 
+import { summarizeExample } from "@/components/notebook/example-outcomes";
+import type { Verdict } from "@/engine";
+import semanticLabels from "../../datasets/semantic-example-labels.json";
+import deepLabels from "../../datasets/deep/challenge-labels.json";
+
+const expectedOutcomes = {
+  semantic: Object.fromEntries(
+    Object.entries(semanticLabels).map(([id, labels]) => [
+      id,
+      summarizeExample(Object.values(labels) as Verdict[]),
+    ]),
+  ),
+  deep: Object.fromEntries(
+    deepLabels.map(({ id, claims }) => [
+      id,
+      summarizeExample(claims.map(({ verdict }) => verdict as Verdict)),
+    ]),
+  ),
+};
+
 export default async function Home({
   searchParams,
 }: {
@@ -11,6 +31,7 @@ export default async function Home({
   return (
     <Workspace
       key={scenario?.id}
+      expectedOutcomes={expectedOutcomes}
       scenario={
         scenario && {
           answer: scenario.answer,
