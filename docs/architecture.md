@@ -4,8 +4,8 @@
 
 The CLI and browser call the same synchronous TypeScript function. It validates Quick mode, two nonblank text inputs, and limits of 50,000 UTF-16 code units for the reference and 5,000 for the answer. The CLI reads bounded UTF-8 files and emits JSON or an error with a nonzero exit status.
 
-1. Segment both inputs into original text spans. Split coordinated clauses only when each side is independently recognized and any qualifiers have a clear scope.
-2. For each claim, scan the reference passages for exact or comparable facts. A related passage or recognized restriction can block a verdict. Word overlap is used only to find possible context.
+1. Segment both inputs into original text spans. Split clear independent clauses and some affirmative lists with a shared predicate. When the second claim needs wording carried over, keep its source span and a separate standalone hypothesis.
+2. For each claim, scan the reference passages for exact or comparable facts. Conflicting facts or unresolved restrictions can block a verdict. An ordinary permission about an item does not block an otherwise verified price for that item.
 3. Report the verdict, the rule ID, the reason, and representative source quotes. Each quote uses the fixed source ID `reference` and an offset-based passage ID. Claim and source offsets are half-open UTF-16 indices.
 4. Count the four verdicts and divide the supported count by the number of extracted claims. Return `null` for zero claims. The playground displays the result as N/A.
 
@@ -21,7 +21,7 @@ The browser loads PDF.js and its local worker on demand. Imports are atomic and 
 
 ## Phase 3 Semantic evaluator
 
-The async evaluator shares Quick’s input preparation, claim extraction and original spans. It retains decisive rule findings for exact facts, matched quantities and explicit opposites. For other claims, a lexical scan selects up to four distinct premises with nearby scope or pronoun context when relevant. The local NLI classifier scores each premise against the original claim. Approval then depends on relevance, the model scores, quantity and scope checks, and whether evidence conflicts or exceeds the work limits. Model assessments retain the original document, page and offset information, including comparisons that did not justify the final verdict.
+The async evaluator shares Quick’s input preparation, claim extraction and original spans. It retains decisive rule findings for exact facts, matched quantities and explicit opposites. Otherwise, NLI compares the claim with up to four distinct passages. Short references can be checked even when they share no keywords with the claim. Longer references use lexical ranking. Nearby scope and pronoun context can be included in a premise. The final decision checks scope, quantities and opposing evidence before accepting a model label. Model assessments retain the original document, page and offset information, including comparisons that did not justify the final verdict.
 
 The Notebook loads Transformers.js in a dedicated worker after consent. Model files are pinned to a Hugging Face revision and cached by the browser when storage permits. ONNX Runtime uses single-threaded CPU/WASM. The worker checks the complete pair against the 512-token limit with truncation disabled. Each run has a time limit and at most 24 comparisons. Cancellation, changing modes or leaving the workspace releases the worker. Quick uses its existing synchronous path and CLI.
 
