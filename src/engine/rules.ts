@@ -167,11 +167,22 @@ function parseFact(text: string): Fact | null {
     };
   }
 
-  const scalar = /^(.+?)(?<!\s)\s+is\s+(.+)$/iu.exec(body);
-  if (scalar && scalarProperty.test(scalar[1]) && simpleName(scalar[1])) {
-    const measured = parseQuantity(scalar[2]);
+  const scalar = /^(.+?)(?<!\s)\s+(is|costs?|weighs?)\s+(.+)$/iu.exec(body);
+  if (
+    scalar &&
+    simpleName(scalar[1]) &&
+    (scalar[2].toLowerCase() !== "is" || scalarProperty.test(scalar[1]))
+  ) {
+    const measured = parseQuantity(scalar[3]);
+    const verb = scalar[2].toLowerCase();
+    const property =
+      verb === "is" ? "" : verb.startsWith("cost") ? " cost" : " weight";
     if (measured)
-      return { kind: "scalar", key: subjectKey(scalar[1]), ...measured };
+      return {
+        kind: "scalar",
+        key: subjectKey(scalar[1]) + property,
+        ...measured,
+      };
   }
 
   const provision = /^(.+?) (?:receives?|gets?) (.+)$/u.exec(body);
@@ -415,6 +426,19 @@ function independentFacts(claim: Fact | null, source: Fact | null) {
   return a !== undefined && b !== undefined && a !== b;
 }
 
+function permissionSeparateFromQuantity(fact: Fact | null, passage: Passage) {
+  return (
+    fact?.kind === "scalar" &&
+    /\b(?:cost|price|fee|deposit)$/iu.test(fact.key) &&
+    !passage.context &&
+    !isCompound(passage.body) &&
+    /^.+?\s+(?:can|may)\s+\p{L}/iu.test(passage.body) &&
+    !/[\p{N}\p{Sc}%]|\b(?:costs?|prices?|fees?|charges?|free|pay|tax|discount|limit|up to|at least|at most)\b/iu.test(
+      passage.body,
+    )
+  );
+}
+
 function finding(
   verdict: Finding["verdict"],
   ruleId: Finding["ruleId"],
@@ -480,7 +504,8 @@ export function verify(
       if (
         passage.context ||
         (sharesTopic(claimTerms, passage.terms) &&
-          !independentFacts(fact, passage.fact)) ||
+          !independentFacts(fact, passage.fact) &&
+          !permissionSeparateFromQuantity(fact, passage)) ||
         (fact && passage.fact && fact.key === passage.fact.key)
       ) {
         related.push(passage.evidence);
