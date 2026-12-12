@@ -331,6 +331,16 @@ summary {
 .semantic-dialog p + p {
   margin-top: 10px;
 }
+.semantic-model-link {
+  color: var(--match);
+  font-weight: 650;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--match) 45%, transparent);
+  text-underline-offset: 2px;
+}
+.semantic-model-link:hover {
+  text-decoration-color: currentColor;
+}
 .semantic-dialog-actions,
 .semantic-error-actions {
   display: flex;
