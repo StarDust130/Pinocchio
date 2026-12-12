@@ -1,7 +1,24 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Tabs } from "@base-ui/react/tabs";
+import { Dialog } from "@base-ui/react/dialog";
+import { Popover } from "@base-ui/react/popover";
 import Link from "next/link";
-import { ArrowUpRight, ChevronDown, Search } from "lucide-react";
-import { cases, verdicts, type BenchmarkCase } from "@/benchmark/data";
+import {
+  ArrowUpRight,
+  ChevronDown,
+  Search,
+  SlidersHorizontal,
+  X,
+  ArrowRight,
+  Copy,
+} from "lucide-react";
+import {
+  cases,
+  fingerprint,
+  datasetVersion,
+  verdicts,
+  type BenchmarkCase,
+} from "@/benchmark/data";
 import { categories } from "../../../datasets/benchmark-cases";
 import {
   engineName,
@@ -179,6 +196,8 @@ function Technical({ claim }: { claim: ClaimResult }) {
 }
 
 function Inspector({ item, runs }: { item: BenchmarkCase; runs: Run[] }) {
+  const [claimId, setClaimId] = useState(item.claims[0]?.id);
+  const selectedClaim = item.claims.find((claim) => claim.id === claimId);
   const results = runs.map(
     (run) =>
       [run.engine, run.cases.find((entry) => entry.id === item.id)] as const,
@@ -191,12 +210,28 @@ function Inspector({ item, runs }: { item: BenchmarkCase; runs: Run[] }) {
       <div className="lab-inputs">
         <div>
           <h4>Reference</h4>
-          {item.sources.map((source, index) => (
-            <blockquote key={source.sourceId}>
-              {item.sources.length > 1 && <small>Document {index + 1}</small>}
-              {source.text}
-            </blockquote>
-          ))}
+          {item.sources.map((source, index) => {
+            const quote = selectedClaim?.evidence.find(
+              (entry) =>
+                entry.sourceId === source.sourceId &&
+                entry.page === source.page &&
+                source.text.slice(entry.start, entry.end) === entry.quote,
+            );
+            return (
+              <blockquote key={source.sourceId}>
+                {item.sources.length > 1 && <small>Document {index + 1}</small>}
+                {quote ? (
+                  <>
+                    {source.text.slice(0, quote.start)}
+                    <mark>{quote.quote}</mark>
+                    {source.text.slice(quote.end)}
+                  </>
+                ) : (
+                  source.text
+                )}
+              </blockquote>
+            );
+          })}
         </div>
         <div>
           <h4>Original AI answer</h4>
@@ -222,81 +257,107 @@ function Inspector({ item, runs }: { item: BenchmarkCase; runs: Run[] }) {
             </tr>
           </thead>
           <tbody>
-            {item.claims.map((gold, index) => (
-              <tr key={gold.id}>
-                <th scope="row">
-                  <small>{gold.id}</small>
-                  {gold.standalone}
-                </th>
-                <td>
-                  <VerdictText value={gold.verdict} />
-                </td>
-                {results.map(([id, result]) => (
-                  <td key={id}>
-                    {actualText(result?.claims[index])}
-                    {result?.claims[index]?.actual && (
-                      <small>
-                        {matchesOutcome(result.claims[index], "passed")
-                          ? "✓ Benchmark pass"
-                          : "• Verdict differs"}
-                      </small>
-                    )}
+            {item.claims.map((gold) => {
+              const rows = results.map(
+                ([id, result]) =>
+                  [
+                    id,
+                    result?.claims.find((row) => row.gold.id === gold.id),
+                  ] as const,
+              );
+              return (
+                <tr key={gold.id}>
+                  <th scope="row">
+                    <button
+                      type="button"
+                      className="lab-claim-pick"
+                      aria-pressed={claimId === gold.id}
+                      onClick={() => setClaimId(gold.id)}
+                    >
+                      {gold.standalone}
+                    </button>
+                  </th>
+                  <td>
+                    <VerdictText value={gold.verdict} />
                   </td>
-                ))}
-              </tr>
-            ))}
+                  {rows.map(([id, row]) => (
+                    <td key={id}>
+                      {actualText(row)}
+                      {row?.actual && (
+                        <small>
+                          {matchesOutcome(row, "passed")
+                            ? "✓ Correct"
+                            : "Verdict differs"}
+                        </small>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
-      {item.claims.map((gold, index) => (
-        <details className="lab-claim-detail" key={gold.id}>
-          <summary>{gold.standalone}</summary>
-          <div>
+      {item.claims
+        .filter((gold) => gold.id === claimId)
+        .map((gold) => (
+          <section
+            className="lab-claim-detail"
+            aria-label="Selected claim"
+            key={gold.id}
+          >
             <p>
-              <b>Gold explanation.</b> {gold.explanation}{" "}
-              {gold.review === "suggested" && (
-                <em>Ambiguity flagged for review.</em>
-              )}
+              <b>Expected</b> · <VerdictText value={gold.verdict} />
             </p>
-            <p className="lab-note">
-              Answer span {gold.start}–{gold.end}: {gold.text}
-            </p>
-            {gold.evidence.map((entry) => (
-              <blockquote key={entry.passageId}>
-                <small>
-                  {entry.sourceId} · {entry.start}–{entry.end}
-                </small>
-                {entry.quote}
-              </blockquote>
-            ))}
-            {results.map(([id, result]) => {
-              const row = result?.claims[index];
-              const actual = row?.actual;
-              return (
-                <div className="lab-engine-detail" key={id}>
-                  <p>
-                    <b>{engineName(id)}</b> · {actualText(row)}
-                  </p>
-                  {actual && (
-                    <>
-                      <p>{actual.reason}</p>
-                      {actual.evidence.map((entry) => (
-                        <blockquote key={entry.passageId}>
-                          <small>
-                            {entry.sourceId} · {entry.start}–{entry.end}
-                          </small>
-                          {entry.quote}
-                        </blockquote>
-                      ))}
-                      <Technical claim={actual} />
-                    </>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </details>
-      ))}
+            <div>
+              <p>
+                <b>Gold explanation.</b> {gold.explanation}{" "}
+                {gold.review === "suggested" && (
+                  <em>Ambiguity flagged for review.</em>
+                )}
+              </p>
+              <p className="lab-note">{gold.text}</p>
+              {gold.evidence.map((entry) => (
+                <blockquote key={entry.passageId}>
+                  <mark>{entry.quote}</mark>
+                  <CopyValue value={entry.quote} label="Copy quote" />
+                  <details>
+                    <summary>Source location</summary>
+                    {entry.sourceId} · {entry.start}–{entry.end}
+                  </details>
+                </blockquote>
+              ))}
+              {results.map(([id, result]) => {
+                const row = result?.claims.find(
+                  (row) => row.gold.id === gold.id,
+                );
+                const actual = row?.actual;
+                return (
+                  <div className="lab-engine-detail" key={id}>
+                    <p>
+                      <b>{engineName(id)}</b> · {actualText(row)}
+                    </p>
+                    {actual && (
+                      <>
+                        <p>{actual.reason}</p>
+                        {actual.evidence.map((entry) => (
+                          <blockquote key={entry.passageId}>
+                            <small>
+                              {entry.sourceId} · {entry.start}–{entry.end}
+                            </small>
+                            <mark>{entry.quote}</mark>
+                            <CopyValue value={entry.quote} label="Copy quote" />
+                          </blockquote>
+                        ))}
+                        <Technical claim={actual} />
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ))}
       {results.map(
         ([id, result]) =>
           result && <RunDiagnostics key={id} id={id} result={result} />,
@@ -333,16 +394,15 @@ function RunDiagnostics({ id, result }: { id: string; result: CaseRun }) {
   );
 }
 
-function Explorer({ report, runs }: { report: BenchmarkReport; runs: Run[] }) {
+function Explorer({ items, runs }: { items: BenchmarkCase[]; runs: Run[] }) {
   const [query, setQuery] = useState("");
-  const [outcome, setOutcome] = useState<OutcomeFilter>("all");
+  const [outcome, setOutcome] = useState<
+    OutcomeFilter | "missed-contradiction"
+  >("all");
   const [category, setCategory] = useState("");
   const [difficulty, setDifficulty] = useState("");
   const [engine, setEngine] = useState("");
   const [open, setOpen] = useState("");
-  const items = cases.filter((item) =>
-    report.dataset.caseIds.includes(item.id),
-  );
   const tags = [...new Set(items.flatMap((item) => item.categories))];
   const filtered = items.filter(
     (item) =>
@@ -357,7 +417,12 @@ function Explorer({ report, runs }: { report: BenchmarkReport; runs: Run[] }) {
             (!engine || engine === run.engine) &&
             run.cases
               .find(({ id }) => id === item.id)
-              ?.claims.some((row) => matchesOutcome(row, outcome)),
+              ?.claims.some((row) =>
+                outcome === "missed-contradiction"
+                  ? row.gold.verdict === "contradicted" &&
+                    row.actual?.verdict !== "contradicted"
+                  : matchesOutcome(row, outcome),
+              ),
         )),
   );
   return (
@@ -389,71 +454,86 @@ function Explorer({ report, runs }: { report: BenchmarkReport; runs: Run[] }) {
           <select
             value={outcome}
             onChange={(event) =>
-              setOutcome(event.target.value as OutcomeFilter)
+              setOutcome(
+                event.target.value as OutcomeFilter | "missed-contradiction",
+              )
             }
           >
-            {Object.entries(outcomes).map(([key, name]) => (
+            {Object.entries({
+              ...outcomes,
+              "missed-contradiction": "Missed contradictions",
+            }).map(([key, name]) => (
               <option key={key} value={key}>
                 {name}
               </option>
             ))}
           </select>
         </label>
-        <label>
-          Category
-          <select
-            value={category}
-            onChange={(event) => setCategory(event.target.value)}
-          >
-            <option value="">All categories</option>
-            {tags.map((tag) => (
-              <option key={tag} value={tag}>
-                {categories[tag]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Difficulty
-          <select
-            value={difficulty}
-            onChange={(event) => setDifficulty(event.target.value)}
-          >
-            <option value="">Any difficulty</option>
-            <option value="standard">Standard</option>
-            <option value="challenging">Challenging</option>
-          </select>
-        </label>
-        <label>
-          Filter engine
-          <select
-            value={engine}
-            onChange={(event) => setEngine(event.target.value)}
-          >
-            <option value="">Any engine</option>
-            {runs.map(({ engine }) => (
-              <option key={engine} value={engine}>
-                {engineName(engine)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Popover.Root>
+          <Popover.Trigger className="outline-button">
+            <SlidersHorizontal size={14} /> Filters
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner sideOffset={6}>
+              <Popover.Popup className="lab-popover lab-fields">
+                <label>
+                  Category
+                  <select
+                    value={category}
+                    onChange={(event) => setCategory(event.target.value)}
+                  >
+                    <option value="">All categories</option>
+                    {tags.map((tag) => (
+                      <option key={tag} value={tag}>
+                        {categories[tag]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Difficulty
+                  <select
+                    value={difficulty}
+                    onChange={(event) => setDifficulty(event.target.value)}
+                  >
+                    <option value="">Any difficulty</option>
+                    <option value="standard">Standard</option>
+                    <option value="challenging">Challenging</option>
+                  </select>
+                </label>
+                <label>
+                  Filter engine
+                  <select
+                    value={engine}
+                    onChange={(event) => setEngine(event.target.value)}
+                  >
+                    <option value="">Any engine</option>
+                    {runs.map(({ engine }) => (
+                      <option key={engine} value={engine}>
+                        {engineName(engine)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
       </div>
       {!filtered.length && (
         <p className="lab-note">No scenarios match these filters.</p>
       )}
       {filtered.map((item) => (
-        <details key={item.id} open={open === item.id} className="lab-test">
-          <summary
-            onClick={(event) => {
-              event.preventDefault();
-              setOpen(open === item.id ? "" : item.id);
-            }}
-          >
+        <Dialog.Root
+          key={item.id}
+          open={open === item.id}
+          onOpenChange={(value) => setOpen(value ? item.id : "")}
+        >
+          <Dialog.Trigger className="lab-test lab-test-trigger">
             <span>
               <strong>{item.title}</strong>
               <small>
-                {categories[item.categories[0]]} · {item.domain}
+                {categories[item.categories[0]]} · {item.difficulty}
               </small>
             </span>
             <span
@@ -474,12 +554,69 @@ function Explorer({ report, runs }: { report: BenchmarkReport; runs: Run[] }) {
                 );
               })}
             </span>
-            <ChevronDown size={16} aria-hidden="true" />
-          </summary>
-          {open === item.id && <Inspector item={item} runs={runs} />}
-        </details>
+            <ArrowRight size={16} aria-hidden="true" />
+          </Dialog.Trigger>
+          <Dialog.Portal>
+            <Dialog.Backdrop className="semantic-backdrop" />
+            <Dialog.Popup className="lab-dialog">
+              <header>
+                <div>
+                  <p className="lab-note">{categories[item.categories[0]]}</p>
+                  <Dialog.Title>{item.title}</Dialog.Title>
+                </div>
+                <Dialog.Close
+                  className="icon-button"
+                  aria-label="Close inspector"
+                >
+                  <X size={20} />
+                </Dialog.Close>
+              </header>
+              <Inspector item={item} runs={runs} />
+            </Dialog.Popup>
+          </Dialog.Portal>
+        </Dialog.Root>
       ))}
     </section>
+  );
+}
+
+function CopyValue({
+  value,
+  label = "Copy full value",
+}: {
+  value: string;
+  label?: string;
+}) {
+  const [status, setStatus] = useState("");
+  return (
+    <>
+      <button
+        type="button"
+        className="text-button lab-copy"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(value);
+            setStatus("Copied");
+          } catch {
+            setStatus("Copy unavailable");
+          }
+        }}
+      >
+        <Copy size={13} />
+        {label}
+      </button>
+      <span role="status">{status}</span>
+    </>
+  );
+}
+function Hash({ value }: { value: string }) {
+  return (
+    <span className="lab-hash">
+      <code tabIndex={0} title={value}>
+        {value}
+      </code>
+      <CopyValue value={value} />
+    </span>
   );
 }
 
@@ -512,7 +649,30 @@ export function BenchmarkResults({
   const reportCases = cases.filter((item) =>
     report.dataset.caseIds.includes(item.id),
   );
-  const suites = [...new Set(reportCases.map(({ suite }) => suite))].join(", ");
+  const [verifiedReport, setVerifiedReport] = useState<BenchmarkReport>();
+  useEffect(() => {
+    let active = true;
+    const selected = report.dataset.caseIds.flatMap(
+      (id) => cases.find((item) => item.id === id) ?? [],
+    );
+    if (
+      datasetVersion === report.dataset.version &&
+      selected.length === report.dataset.caseIds.length
+    )
+      void fingerprint(selected)
+        .then((hash) => {
+          if (active && hash === report.dataset.fingerprint)
+            setVerifiedReport(report);
+        })
+        .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [report]);
+  const suites =
+    verifiedReport === report
+      ? [...new Set(reportCases.map(({ suite }) => suite))].join(", ")
+      : report.dataset.version;
   return (
     <>
       <div className="lab-report-meta">
@@ -552,231 +712,330 @@ export function BenchmarkResults({
           ))}
         </div>
       )}
-      <p className="lab-note">
-        {active === "atomic"
-          ? "Standalone claims go directly to verification."
-          : "Complete answers are split and checked. Missing claims count against accuracy."}
-      </p>
-      <div className="lab-comparison">
-        {runs.map(({ engine, metrics }) => (
-          <section className="lab-engine" data-engine={engine} key={engine}>
-            <h3>{engineName(engine)}</h3>
-            <p>
-              <strong>{percent(metrics.accuracy)}</strong>{" "}
-              <span>verdict accuracy</span>
+      <Tabs.Root defaultValue="overview" className="lab-tabs">
+        <Tabs.List className="lab-tabs-list" aria-label="Benchmark views">
+          <Tabs.Tab value="overview">📊 Overview</Tabs.Tab>
+          <Tabs.Tab value="categories">🧩 Categories</Tabs.Tab>
+          <Tabs.Tab value="tests">🔎 Tests</Tabs.Tab>
+          <Tabs.Tab value="technical">🧪 Technical</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="overview">
+          <p className="lab-note">
+            {active === "atomic"
+              ? "Standalone claims go directly to verification."
+              : "Complete answers are split and checked. Missing claims count against accuracy."}
+          </p>
+          <div className="lab-comparison">
+            {runs.map(({ engine, metrics }) => (
+              <section className="lab-engine" data-engine={engine} key={engine}>
+                <h3>{engineName(engine)}</h3>
+                <p>
+                  <strong>{percent(metrics.accuracy)}</strong>{" "}
+                  <span>verdict accuracy</span>
+                </p>
+                <div className="lab-bar" aria-hidden="true">
+                  <i style={{ width: percent(metrics.accuracy ?? 0) }} />
+                </div>
+                <dl>
+                  <div>
+                    <dt>Correct verdicts</dt>
+                    <dd>
+                      {metrics.correct} / {metrics.total}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Wrong approvals</dt>
+                    <dd>{metrics.falseApprovals}</dd>
+                  </div>
+                  <div>
+                    <dt>Not sure</dt>
+                    <dd>{percent(metrics.abstention)}</dd>
+                  </div>
+                  <div>
+                    <dt>Median time</dt>
+                    <dd>{milliseconds(metrics.p50Ms)}</dd>
+                  </div>
+                </dl>
+              </section>
+            ))}
+            {!runs.some(({ engine }) => engine === "deep") && (
+              <DeepPlaceholder />
+            )}
+          </div>
+          <p className="lab-summary">
+            Benchmark accuracy measures how often the checker agrees with the
+            expected verdict. Playground groundedness measures how much of an
+            answer the source supports.
+          </p>
+          {runs.length > 1 && report.status === "completed" && (
+            <p className="lab-note">
+              {runs
+                .map(
+                  ({ engine, metrics }) =>
+                    `${engineName(engine)} missed ${metrics.missedContradictions} contradictions and flagged ${metrics.falseContradictions} incorrectly`,
+                )
+                .join(". ")}
+              .
             </p>
-            <div className="lab-bar" aria-hidden="true">
-              <i style={{ width: percent(metrics.accuracy ?? 0) }} />
-            </div>
-            <dl>
-              <div>
-                <dt>Correct verdicts</dt>
-                <dd>
-                  {metrics.correct} / {metrics.total}
-                </dd>
-              </div>
-              <div>
-                <dt>False approvals</dt>
-                <dd>{metrics.falseApprovals}</dd>
-              </div>
-              <div>
-                <dt>Missed contradictions</dt>
-                <dd>{metrics.missedContradictions}</dd>
-              </div>
-              <div>
-                <dt>Abstention</dt>
-                <dd>{percent(metrics.abstention)}</dd>
-              </div>
-              <div>
-                <dt>Warm p50</dt>
-                <dd>{milliseconds(metrics.p50Ms)}</dd>
-              </div>
-            </dl>
-          </section>
-        ))}
-        {!runs.some(({ engine }) => engine === "deep") && <DeepPlaceholder />}
-      </div>
-      <details className="lab-analysis">
-        <summary>
-          <b>Detailed analysis</b>
-          <ChevronDown size={16} aria-hidden="true" />
-        </summary>
-        <div
-          className="lab-table-scroll"
-          tabIndex={0}
-          role="region"
-          aria-label="Detailed metrics"
-        >
-          <table className="lab-table">
-            <thead>
-              <tr>
-                <th scope="col">Metric</th>
-                {runs.map((run) => (
-                  <th scope="col" key={run.engine}>
-                    {engineName(run.engine)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {measurements.map(([name, description, display]) => (
-                <tr key={name}>
-                  <th scope="row">
-                    {name}
-                    <small>{description}</small>
-                  </th>
-                  {runs.map((run) => (
-                    <td key={run.engine}>{display(run.metrics)}</td>
+          )}
+          <div className="lab-table-scroll">
+            <table className="lab-table lab-overview-table">
+              <thead>
+                <tr>
+                  <th scope="col">Other outcomes</th>
+                  {runs.map(({ engine }) => (
+                    <th key={engine} scope="col">
+                      {engineName(engine)}
+                    </th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {runs.map(({ engine, metrics, model, setupMs }) => (
-          <div key={engine} className="lab-matrix">
-            <h3>{engineName(engine)} · confusion matrix</h3>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Missed contradictions</th>
+                  {runs.map(({ engine, metrics }) => (
+                    <td key={engine}>{metrics.missedContradictions}</td>
+                  ))}
+                </tr>
+                <tr>
+                  <th scope="row">Extra supported predictions</th>
+                  {runs.map(({ engine, cases }) => (
+                    <td key={engine}>
+                      {
+                        cases
+                          .flatMap((item) => item.extra)
+                          .filter((claim) => claim.verdict === "supported")
+                          .length
+                      }
+                    </td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="lab-note">
+            Wrong approvals count claims matched to an expected verdict. Extra
+            supported predictions are unmatched claims the engine marked
+            supported.
+          </p>
+        </Tabs.Panel>
+        <Tabs.Panel value="technical">
+          <details className="lab-analysis" open>
+            <summary>
+              <b>Verdict, extraction and evidence metrics</b>
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
             <div
               className="lab-table-scroll"
               tabIndex={0}
               role="region"
-              aria-label={`${engine} confusion matrix`}
+              aria-label="Detailed metrics"
             >
               <table className="lab-table">
                 <thead>
                   <tr>
-                    <th scope="col">Gold ↓ / predicted →</th>
-                    {[...verdicts, "missing", "error", "not-run"].map(
-                      (label) => (
-                        <th scope="col" key={label}>
-                          {label}
-                        </th>
-                      ),
-                    )}
-                    <th scope="col">Recall</th>
+                    <th scope="col">Metric</th>
+                    {runs.map((run) => (
+                      <th scope="col" key={run.engine}>
+                        {engineName(run.engine)}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {verdicts.map((verdict) => {
-                    const row = metrics.confusion[verdict];
-                    const total = Object.values(row).reduce(
-                      (sum, n) => sum + n,
-                      0,
-                    );
-                    return (
-                      <tr key={verdict}>
-                        <th scope="row">
-                          {verdict} ({total})
-                        </th>
-                        {Object.entries(row).map(([label, n]) => (
-                          <td key={label} data-diagonal={label === verdict}>
-                            {n}
-                          </td>
-                        ))}
-                        <td>{percent(total ? row[verdict] / total : null)}</td>
-                      </tr>
-                    );
-                  })}
+                  {measurements.map(([name, description, display]) => (
+                    <tr key={name}>
+                      <th scope="row">
+                        {name}
+                        <small>{description}</small>
+                      </th>
+                      {runs.map((run) => (
+                        <td key={run.engine}>{display(run.metrics)}</td>
+                      ))}
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
-            {model && (
-              <p className="lab-note">
-                {model.id} · {model.dtype} · {model.device} · Setup{" "}
-                {milliseconds(setupMs)}
-                <br />
-                <code>{model.revision}</code>
-              </p>
-            )}
-          </div>
-        ))}
-        <p className="lab-note">
-          Warm times include evaluation and any worker round trip for this
-          track. Compare timings within a runtime. Browser WASM and Node CPU run
-          differently.
-        </p>
-        <dl className="lab-reproduction">
-          <dt>Dataset</dt>
-          <dd>
-            {report.dataset.version} · <code>{report.dataset.fingerprint}</code>
-          </dd>
-          <dt>Engine signature</dt>
-          <dd>
-            <code>{report.environment.engineVersion}</code>
-          </dd>
-          <dt>Runtime hardware</dt>
-          <dd>{report.environment.hardware ?? "Unavailable"}</dd>
-          <dt>Run timestamp</dt>
-          <dd>{report.startedAt}</dd>
-        </dl>
-      </details>
-      <section className="lab-categories" aria-labelledby="category-title">
-        <div className="lab-section-heading">
-          <div>
-            <p className="lab-label">Breakdown</p>
-            <h2 id="category-title">Accuracy by category</h2>
-          </div>
-        </div>
-        <p className="lab-note">
-          Categories can overlap. Each row shows correct verdicts out of all
-          gold claims in its scenarios.
-        </p>
-        <div
-          className="lab-table-scroll"
-          tabIndex={0}
-          role="region"
-          aria-label="Category accuracy"
-        >
-          <table className="lab-table lab-chart">
-            <thead>
-              <tr>
-                <th scope="col">Category</th>
-                {runs.map((run) => (
-                  <th scope="col" key={run.engine}>
-                    {engineName(run.engine)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {tags.map((tag) => (
-                <tr key={tag}>
-                  <th scope="row">{categories[tag]}</th>
-                  {runs.map((run) => {
-                    const metric = run.categories[tag];
-                    return (
-                      <td key={run.engine} data-engine={run.engine}>
-                        {metric ? (
-                          <>
-                            <span>
-                              {percent(metric.accuracy)}{" "}
-                              <small>
-                                · {metric.correct}/{metric.total}
-                              </small>
-                            </span>
-                            <div className="lab-bar" aria-hidden="true">
-                              <i
-                                style={{ width: percent(metric.accuracy ?? 0) }}
-                              />
-                            </div>
-                          </>
-                        ) : (
-                          "N/A"
+          </details>
+          <details className="lab-analysis">
+            <summary>
+              <b>Confusion matrices and models</b>
+              <ChevronDown size={16} />
+            </summary>
+            {runs.map(({ engine, metrics, model, setupMs }) => (
+              <div key={engine} className="lab-matrix">
+                <h3>{engineName(engine)} · confusion matrix</h3>
+                <div
+                  className="lab-table-scroll"
+                  tabIndex={0}
+                  role="region"
+                  aria-label={`${engine} confusion matrix`}
+                >
+                  <table className="lab-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Gold ↓ / predicted →</th>
+                        {[...verdicts, "missing", "error", "not-run"].map(
+                          (label) => (
+                            <th scope="col" key={label}>
+                              {label}
+                            </th>
+                          ),
                         )}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-      <Explorer
-        key={`${report.startedAt}:${active}`}
-        report={report}
-        runs={runs}
-      />
+                        <th scope="col">Recall</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {verdicts.map((verdict) => {
+                        const row = metrics.confusion[verdict];
+                        const total = Object.values(row).reduce(
+                          (sum, n) => sum + n,
+                          0,
+                        );
+                        return (
+                          <tr key={verdict}>
+                            <th scope="row">
+                              {verdict} ({total})
+                            </th>
+                            {Object.entries(row).map(([label, n]) => (
+                              <td key={label} data-diagonal={label === verdict}>
+                                {n}
+                              </td>
+                            ))}
+                            <td>
+                              {percent(total ? row[verdict] / total : null)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                {model && (
+                  <p className="lab-note">
+                    {model.id} · {model.dtype} · {model.device} · Setup{" "}
+                    {milliseconds(setupMs)}
+                    <br />
+                    <Hash value={model.revision} />
+                  </p>
+                )}
+              </div>
+            ))}
+          </details>
+          <details className="lab-analysis">
+            <summary>
+              <b>Dataset, runtime and timing</b>
+              <ChevronDown size={16} />
+            </summary>
+            <p className="lab-note">
+              AI-authored labels, awaiting human review.{" "}
+              {report.environment.runtime}
+            </p>
+            <p className="lab-note">
+              Warm times include evaluation and any worker round trip for this
+              track. Compare timings within a runtime. Browser WASM and Node CPU
+              run differently.
+            </p>
+            <dl className="lab-reproduction">
+              <dt>Dataset</dt>
+              <dd>
+                {report.dataset.version} ·{" "}
+                <Hash value={report.dataset.fingerprint} />
+              </dd>
+              <dt>Engine signature</dt>
+              <dd>
+                <Hash value={report.environment.engineVersion} />
+              </dd>
+              <dt>Runtime hardware</dt>
+              <dd>{report.environment.hardware ?? "Unavailable"}</dd>
+              <dt>Run timestamp</dt>
+              <dd>{report.startedAt}</dd>
+            </dl>
+          </details>
+        </Tabs.Panel>
+        <Tabs.Panel value="categories">
+          <section className="lab-categories" aria-labelledby="category-title">
+            <div className="lab-section-heading">
+              <div>
+                <p className="lab-label">Breakdown</p>
+                <h2 id="category-title">Accuracy by category</h2>
+              </div>
+            </div>
+            <p className="lab-note">
+              Categories can overlap. Each row shows correct verdicts out of all
+              gold claims in its scenarios.
+            </p>
+            <div
+              className="lab-table-scroll"
+              tabIndex={0}
+              role="region"
+              aria-label="Category accuracy"
+            >
+              <table className="lab-table lab-chart">
+                <thead>
+                  <tr>
+                    <th scope="col">Category</th>
+                    {runs.map((run) => (
+                      <th scope="col" key={run.engine}>
+                        {engineName(run.engine)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {tags.map((tag) => (
+                    <tr key={tag}>
+                      <th scope="row">{categories[tag]}</th>
+                      {runs.map((run) => {
+                        const metric = run.categories[tag];
+                        return (
+                          <td key={run.engine} data-engine={run.engine}>
+                            {metric ? (
+                              <>
+                                <span>
+                                  {percent(metric.accuracy)}{" "}
+                                  <small>
+                                    · {metric.correct}/{metric.total}
+                                  </small>
+                                </span>
+                                <div className="lab-bar" aria-hidden="true">
+                                  <i
+                                    style={{
+                                      width: percent(metric.accuracy ?? 0),
+                                    }}
+                                  />
+                                </div>
+                              </>
+                            ) : (
+                              "N/A"
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </Tabs.Panel>
+        <Tabs.Panel value="tests">
+          {verifiedReport === report ? (
+            <Explorer
+              key={`${report.startedAt}:${active}`}
+              items={reportCases}
+              runs={runs}
+            />
+          ) : (
+            <p className="lab-note">
+              Original scenarios are available when the dataset fingerprint
+              matches this report. Export JSON to inspect the recorded gold
+              claims.
+            </p>
+          )}
+        </Tabs.Panel>
+      </Tabs.Root>
     </>
   );
 }
