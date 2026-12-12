@@ -29,7 +29,7 @@ The Notebook loads Transformers.js in a dedicated worker after consent. Model fi
 
 The React-independent runner accepts engine adapters and source-separated cases. Quick calls the existing evaluator, browser Semantic uses the existing worker and cache, and Node Semantic uses local Q8 CPU inference with the same scoring and label mapping. Atomic inputs enter verification directly through the shared preparation path. End-to-end inputs follow the normal Playground extraction path.
 
-The runner matches spans, checks evidence provenance, and records metrics and failures in versioned JSON. It includes cancelled and failed gold claims in the denominator and keeps each track and runtime identifiable. The lab fetches the saved static report and keeps local runs in page memory. Opening a case in Playground passes its stable ID to load the original answer and source boundaries. See [Benchmark Lab](benchmark.md).
+The runner matches spans, checks evidence provenance, and records metrics and failures in versioned JSON. It includes cancelled and failed gold claims in the denominator and keeps each track and runtime identifiable. The lab fetches the saved static report and checkpoints the most recent local run in tab-scoped session storage. Opening a case in Playground passes its stable ID to load the original answer and source boundaries. See [Benchmark Lab](benchmark.md).
 
 ## Deep local evaluation
 
@@ -42,6 +42,12 @@ Deep can recheck invalid rows once or expand the evidence for unresolved claims.
 When validation is complete and every claim is supported, the summary shows **Accept** for full coverage and **Supported by evidence** for retrieved coverage. The summary lists coverage separately and shows **Review required** for inconclusive results, including incomplete validation. The exported decision still uses `review` for all-supported results with retrieved coverage. A validated contradiction can still produce **Reject**. Deep treats sparse text and detected raster images as partial PDF extraction and prompts users to check the original for missing content. Complex tables, drawings, and column reading order still require inspection of the original.
 
 The loopback-only route meters provider calls and applies per-request limits and independent per-process request budgets for each provider. Transient Gateway failures can retry within the request deadline. Quota and billing failures surface directly. Cloudflare handles embeddings directly, and Vercel AI Gateway handles judgment. The browser reports the provider, latency, reported input and output tokens, and any available billed cost or Cloudflare Neurons. Keep public inference closed until durable abuse and spending controls are in place.
+
+## Benchmark follow-up
+
+The lab separates static published JSON from the latest browser session. Version 2 reports keep strict v1 scoring, include a checkpoint digest and record the execution policy. The shared CLI and browser runner check compatibility before resuming. Separate workers share prepared indexes, while the local route checks enrollment and reserves provider attempts under a lock. A local ledger in the ignored .pinocchio directory survives server restarts. Local quota checks rely on a trusted development machine. Public inference remains disabled.
+
+See the [measurement guide](benchmark.md) and [draft review workflow](benchmark-review.md). The v2 draft has no human approval or published measurements.
 
 ## Later phases
 
