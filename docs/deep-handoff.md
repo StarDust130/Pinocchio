@@ -1,6 +1,6 @@
 # Phase 4 handoff
 
-Phases 0–3.5 are complete: setup, Quick, Playground and document import, local Semantic, and Benchmark Lab. Deep is still marked upcoming. There is no Deep evaluator or hosted evaluation route. Start with [Phase 4 in the roadmap](roadmap.md#-phase-4--deep-mode-and-decision-policy) and [Architecture](architecture.md).
+This page describes the original Phase 4 handoff. The current Deep path and verified release limits are in [Architecture](architecture.md#deep-local-evaluation) and [Known limitations](limitations.md).
 
 ## Where to work
 
