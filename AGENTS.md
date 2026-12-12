@@ -12,6 +12,61 @@ Read README.md, docs/assignment.md and docs/architecture.md before changing code
 - Run npm run check and npm run build, report failures and limitations honestly.
 - Do not add optional features before the core works. Do not commit secrets or proprietary data.
 
+## 🧠 Intelligent Development & Resource Usage
+
+Build Pinocchio with high engineering quality while using AI resources efficiently.
+
+### Model strategy
+
+- Use GPT-6.2 Sol for normal implementation, testing and debugging.
+- Use GPT-6 Luna for small, clearly defined exploration tasks.
+- Use GPT-6.3 Astra for difficult reasoning, critical reviews and security-sensitive decisions.
+- Never sacrifice correctness just to reduce token usage.
+
+### Subagent strategy
+
+- Delegate only when it meaningfully improves quality or saves time.
+- Use at most two concurrent subagents.
+- Give each subagent a clear, independent responsibility.
+- Use the explorer for targeted code inspection and research.
+- Use the reviewer for critical correctness and security reviews.
+- Avoid recursive delegation and overlapping file edits.
+- Collect concise findings, not large raw outputs.
+- The main agent must verify all delegated work.
+
+### Work efficiently
+
+- Read the roadmap and understand the current phase.
+- Inspect relevant files rather than repeatedly scanning the entire repository.
+- Reuse existing code and established patterns.
+- Avoid unnecessary dependencies, abstractions and rewrites.
+- Run focused tests during implementation.
+- Run full checks at phase completion.
+- Fix root causes instead of repeatedly patching symptoms.
+- Stop when the acceptance criteria are satisfied.
+
+### Engineering quality
+
+- Challenge bad ideas instead of blindly agreeing.
+- Explain important trade-offs in simple English.
+- Never hardcode benchmark answers or fabricate results.
+- Never weaken tests to hide failures.
+- Prefer small, reliable solutions over complex architecture.
+- Preserve security, privacy, correctness and maintainability.
+
+### Phase completion
+
+At the end of each phase, report:
+
+1. What was built.
+2. How it works.
+3. Why this approach was chosen.
+4. What was tested.
+5. Known limitations and remaining risks.
+6. What I should understand before moving forward.
+
+Update the roadmap only after verification. Do not start the next phase automatically.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
