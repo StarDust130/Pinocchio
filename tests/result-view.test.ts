@@ -1,0 +1,57 @@
+import { expect, it } from "vitest";
+import { evaluate } from "../src/engine/index.ts";
+import { noseScale } from "../src/components/notebook/mascot";
+import {
+  orderClaims,
+  resultSummary,
+} from "../src/components/notebook/result-view";
+
+const reference = "Returns are allowed within 30 days.";
+const match = reference;
+const conflict = "Returns are allowed within 60 days.";
+const missing = "Customers receive free maps.";
+const uncertain = "Returns are allowed within 10 days.";
+const question = "Can I borrow a bike?";
+const run = (answer: string) => evaluate({ reference, answer });
+
+it.each([
+  [match, "Everything matches!"],
+  [conflict, "Some claims need attention."],
+  [`${match} ${missing} ${conflict}`, "Some claims need attention."],
+  [missing, "We couldn’t find enough proof."],
+  [uncertain, "More checking is needed."],
+  [question, "No factual claims found."],
+])("uses actual verdicts to summarize %s", (answer, heading) => {
+  expect(resultSummary(run(answer)).heading).toBe(heading);
+});
+
+it("prioritizes claims needing attention and preserves IDs, order and offsets", () => {
+  const answer = [
+    match,
+    uncertain,
+    missing,
+    conflict,
+    "Returns are allowed within 80 days.",
+  ].join(" ");
+  const report = run(answer);
+  const ordered = orderClaims(report.claims);
+  expect(ordered.map(({ index }) => index)).toEqual([3, 4, 2, 1, 0]);
+  for (const { claim, index } of ordered) {
+    expect(report.claims[index]).toBe(claim);
+    expect(answer.slice(claim.start, claim.end)).toBe(claim.text);
+  }
+});
+
+it("scales the nose by contradicted claims and keeps it short on all other outcomes", () => {
+  const normal = noseScale();
+  for (const answer of [match, missing, uncertain, question]) {
+    expect(noseScale(run(answer))).toBe(normal);
+  }
+  expect(noseScale(run(conflict))).toBe(1);
+  expect(
+    noseScale(run(`${match} ${missing} ${uncertain} ${conflict}`)),
+  ).toBeCloseTo(normal + (1 - normal) / 4);
+  expect(noseScale(run(`${conflict} ${missing}`))).toBeCloseTo(
+    normal + (1 - normal) / 2,
+  );
+});
