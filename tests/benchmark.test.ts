@@ -13,7 +13,7 @@ import {
   summarize,
 } from "../src/benchmark/runner";
 import { evaluate } from "../src/engine";
-import { deepBenchmarkOperations } from "../src/benchmark/deep";
+import { deepBudget, deepBenchmarkOperations } from "../src/benchmark/deep";
 import type { ClaimResult } from "../src/engine";
 
 const item = cases[0];
@@ -35,7 +35,10 @@ const makeClaim = (
 describe("benchmark integrity", () => {
   it("bounds Deep sample requests before consent and separates output failures from evidence ambiguity", () => {
     expect(deepBenchmarkOperations([item], ["end-to-end", "atomic"])).toBe(10);
-    expect(() => deepBenchmarkOperations(cases, ["end-to-end"])).toThrow(/16 cloud operations/u);
+    expect(deepBudget(cases.filter(c=>c.suite==="held-out"),["end-to-end"])).toMatchObject({
+      checks:18, gateway:48, cloudflare:0, sample:false, maxUsd:0.96,
+    });
+    expect(()=>deepBudget(cases,["atomic"],{gateway:49})).toThrow(/Invalid Deep budget/);
     const gold = item.claims[0];
     expect(claimRow(gold, {
       id: "s1", text: gold.text, start: gold.start, end: gold.end,
@@ -209,7 +212,7 @@ describe("benchmark integrity", () => {
       engines: [{ id: "quick", check: (input) => evaluate(input).claims }],
     });
     expect(JSON.parse(JSON.stringify(report))).toMatchObject({
-      schemaVersion: 1,
+      schemaVersion: 2,
       status: "completed",
       runs: [{ metrics: { total: 4, extraction: null, latencySamples: 4 } }],
     });
