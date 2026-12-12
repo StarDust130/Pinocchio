@@ -1,6 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import type { BenchmarkReport } from "../src/benchmark/runner";
+import { judgmentRequest, summarizeJudgment } from "../src/deep/judge";
+import { prepareChunks } from "../src/deep/retrieval";
+import type { DeepRequest } from "../src/deep/contracts";
 
 const isModelAsset = (url: URL) =>
   /huggingface\.co$|\.hf\.co$/u.test(url.hostname) ||
@@ -16,6 +19,54 @@ async function choose(page: Page, label: string, option: string) {
   await page.getByRole("combobox", { name: label, exact: true }).click();
   await page.getByRole("option", { name: option, exact: true }).click();
 }
+
+test("runs a Deep sample through the workspace pipeline after opt-in (mocked cloud)", async ({ page }) => {
+  let judges = 0;
+  let statusChecks = 0;
+  await page.route("**/api/deep", async (route) => {
+    if (route.request().method() === "GET") {
+      statusChecks++;
+      await route.fulfill({ json: { available: true } });
+      return;
+    }
+    const request = route.request().postDataJSON() as DeepRequest;
+    expect(request.operation).toBe("full");
+    if (request.operation !== "full") throw new Error("Expected full-reference judgment");
+    expect(request.consent).toBe(true);
+    expect(Object.keys(request).sort()).toEqual(["answer", "consent", "operation", "sources"]);
+    judges++;
+    const input = {
+      answer: request.answer,
+      evidence: prepareChunks(request.sources, false).map(({ evidence }) => evidence),
+      coverage: "full" as const,
+    };
+    const output = judgmentRequest(input).requested.map(({ id }) => ({
+      id, verdict: "uncertain", reason: "Mock judgment for testing the browser adapter.", evidenceIds: [],
+    }));
+    await route.fulfill({ json: summarizeJudgment(input, { claims: output }, [{
+      model: "mock", providerRequests: 0, inputTokens: null, outputTokens: null, durationMs: 0, costUsd: null,
+    }]) });
+  });
+  await page.goto("/benchmark");
+  await expect(page.getByText(/Saved historical measurement/u)).toBeVisible();
+  await choose(page, "Dataset", "All datasets");
+  await choose(page, "Engine", "🔬 Deep (local cloud)");
+  await page.getByRole("button", { name: "Advanced run settings" }).click();
+  await choose(page, "Run scenario", "Locker delivery");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Run benchmark" }).click();
+  const consent = page.getByRole("dialog", { name: "Run a Deep sample?" });
+  await expect(consent).toBeVisible();
+  expect(statusChecks).toBe(0);
+  expect(judges).toBe(0);
+  await consent.getByRole("button", { name: "Agree & run" }).click();
+  await expect(page.getByRole("heading", { name: "🔬 Deep", exact: true })).toBeVisible();
+  const [run] = (await exported(page)).runs;
+  expect(run.engine).toBe("deep");
+  expect(run.metrics.deep).toMatchObject({ checks: 1, gatewayRequests: 0, unknownCostOperations: 1 });
+  expect(statusChecks).toBe(1);
+  expect(judges).toBe(1);
+});
 
 test("inspects the saved benchmark, searches gold verdicts and opens an intact multi-source case", async ({
   page,
