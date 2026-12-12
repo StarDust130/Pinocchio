@@ -31,7 +31,7 @@ function sourceName(source: Evidence, documents: ReferenceDocument[]) {
 }
 
 function explanation(claim: ClaimResult, mode: EvaluationResult["mode"]) {
-  if (mode === "semantic" || claim.ruleId === "quantity-conflict")
+  if (mode !== "quick" || claim.ruleId === "quantity-conflict")
     return claim.reason;
   const { verdict, ruleId } = claim;
   switch (ruleId) {
@@ -197,7 +197,8 @@ export function ResultSummary({
       <p className="summary-meta">
         <span>Verified {groundedness === null ? "N/A" : formatPercent(groundedness)}</span>
         <span aria-hidden="true">·</span>
-        <span>{result.mode === "semantic" ? "Semantic" : "Quick"}</span>
+        <span>{result.mode === "deep" ? "Deep" : result.mode === "semantic" ? "Semantic" : "Quick"}</span>
+        {result.mode === "deep" && <><span aria-hidden="true">·</span><span>Decision · {result.decision}</span></>}
         <span aria-hidden="true">·</span>
         <span>{Math.round(duration)} ms</span>
       </p>
@@ -227,7 +228,7 @@ export function Findings({
   onCopy: (text: string) => void;
 }) {
   const { counts, claims, warnings } = result;
-  const modeName = result.mode === "quick" ? "Quick" : "Semantic";
+  const modeName = result.mode === "deep" ? "Deep" : result.mode === "quick" ? "Quick" : "Semantic";
   const availableVerdicts = verdictOrder.filter(
     (verdict) => counts[verdict] > 0,
   );
@@ -466,6 +467,18 @@ export function Findings({
             <code>{result.model.id}</code> · {result.model.dtype.toUpperCase()}{" "}
             / WASM · revision <code>{result.model.revision.slice(0, 7)}</code>
           </p>
+        )}
+        {result.mode === "deep" && (
+          <div>
+            <p>{result.promptVersion} · {result.retrieval.strategy} · {result.retrieval.ranges.length} source ranges checked{result.retrieval.expanded ? " · expanded search" : ""}</p>
+            <p>Index preparation {Math.round(result.retrieval.preparationMs)} ms</p>
+            {[{ label: "Evaluation", entries: result.usage }, { label: "Index preparation", entries: result.retrieval.preparationUsage }].map(({ label, entries }) => entries.length > 0 && <div key={label}>
+              <strong>{label}</strong>
+              <ul>{entries.map((usage, index) => <li key={`${usage.model}-${index}`}>
+                {usage.model} · {usage.providerRequests} Gateway requests · {usage.inputTokens ?? "unknown"} input tokens · {usage.outputTokens ?? "unknown"} output tokens · {usage.costUsd === null ? "cost unknown" : `$${usage.costUsd.toFixed(6)}`}
+              </li>)}</ul>
+            </div>)}
+          </div>
         )}
         <p>Relevance · N/A &nbsp; Completeness · N/A</p>
         <ul>
