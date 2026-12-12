@@ -1,11 +1,23 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Evidence } from "../src/engine/types";
-import { summarizeJudgment } from "../src/deep/judge";
+import { evidenceRange } from "../src/deep/contracts";
+import { judgmentRequest, summarizeJudgment } from "../src/deep/judge";
 
 async function openChallenge(page: Page, collection: RegExp, title: RegExp) {
   await page.getByRole("button", { name: /Example library/ }).click();
   await page.getByRole("tab", { name: collection }).click();
   await page.getByRole("button", { name: title }).click();
+}
+
+async function openDeep(page: Page) {
+  const mode = page.getByRole("button", { name: /Deep.*Cloud/, includeHidden: true });
+  await expect(async () => {
+    if ((await mode.getAttribute("aria-pressed")) !== "true")
+      await mode.click();
+    await expect(mode).toHaveAttribute("aria-pressed", "true", {
+      timeout: 600,
+    });
+  }).toPass({ timeout: 8_000 });
 }
 
 test("lazily loads a dense PDF, reuses its index across challenges, and renders nearby pages only", async ({
@@ -16,19 +28,17 @@ test("lazily loads a dense PDF, reuses its index across challenges, and renders 
     const path = new URL(request.url()).pathname;
     if (path.startsWith("/deep/")) downloads.push(path);
   });
-  await page.addInitScript(() => {
-    Math.random = () => 0.8;
-  });
   await page.setViewportSize({ width: 425, height: 900 });
   await page.goto("/");
+  await page.evaluate(() => { Math.random = () => 0.8; });
   expect(downloads).toEqual([]);
-  await page.getByRole("button", { name: /Deep.*Cloud/ }).click();
+  await openDeep(page);
   await page.getByRole("button", { name: "Not now" }).click();
   await expect(
     page.getByRole("button", { name: "Check claims" }),
   ).toBeDisabled();
   const source = page.getByRole("button", {
-    name: /facility-inspection-rulebook.pdf.*22 pages.*Ready/,
+    name: /facility-inspection-rulebook.pdf.*22 pages.*(?:ready|Indexed|Keyword index)/i,
   });
   await expect(source).toBeVisible();
   expect(downloads.filter((path) => path.endsWith(".index.json"))).toEqual([
@@ -55,7 +65,7 @@ test("lazily loads a dense PDF, reuses its index across challenges, and renders 
     page.getByRole("tab", { name: "📚 PDF challenges" }),
   ).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: /Deep.*Cloud/ }).click();
+  await openDeep(page);
   await expect(source).toBeVisible();
   await expect(page.getByRole("textbox", { name: "AI answer" })).toHaveValue(
     /October 2026/,
@@ -101,7 +111,7 @@ test("lazily loads a dense PDF, reuses its index across challenges, and renders 
   ).toBe(true);
 });
 
-test("loads only the missing companion handbook and highlights both exact citations", async ({
+test("shows a compact two-document evidence trail using a mocked judge", async ({
   page,
 }) => {
   let posts = 0;
@@ -138,54 +148,66 @@ test("loads only the missing companion handbook and highlights both exact citati
     expect(request.operation).toBe("retrieved");
     expect(request.consent).toBe(true);
     const evidence: Evidence[] = request.evidence;
-    citations = ["support", "academy"].map((id) => {
-      const candidates = evidence.filter((item) => item.sourceId === id);
-      const proof =
-        candidates.find(({ quote }) =>
-          id === "support"
-            ? quote.includes("15 minutes")
-            : quote.includes("priority queue"),
-        ) ?? candidates[0];
-      expect(proof).toBeDefined();
-      return proof;
+    const input = {
+      answer: request.answer,
+      coverage: "retrieved" as const,
+      evidence,
+    };
+    const { requested, excerpts } = judgmentRequest(input);
+    const candidates = [...excerpts];
+    const chosen = [
+      candidates.find(
+        ([, { evidence }]) =>
+          evidence.sourceId === "support" && /15 minutes/i.test(evidence.quote),
+      ),
+      candidates.find(
+        ([, { evidence }]) =>
+          evidence.sourceId === "academy" &&
+          /priority queue/i.test(evidence.quote),
+      ),
+    ].map((item) => {
+      expect(item).toBeDefined();
+      return item!;
     });
-    const [first, second] = request.answer.split(/(?<=\.) /u);
+    citations = chosen.map(([, { evidence }]) => evidence);
     const result = summarizeJudgment(
-      { answer: request.answer, coverage: "retrieved", evidence },
+      input,
       {
-        claims: [
-          {
-            text: first,
-            start: 0,
-            verdict: "supported",
-            evidenceIds: citations.map(({ passageId }) => passageId),
-            reason: "Simulated cross-document judgment.",
-          },
-          {
-            text: second,
-            start: first.length + 1,
-            verdict: "supported",
-            evidenceIds: citations.map(({ passageId }) => passageId),
-            reason: "Simulated judgment for the interface test.",
-          },
-        ],
+        claims: requested.map(({ id }, index) => ({
+          id,
+          verdict: index === 0 ? "supported" : "contradicted",
+          evidenceIds: chosen.map(([id]) => id),
+          reason: "Simulated cross-document judgment for the interface test.",
+        })),
       },
-      [],
+      [
+        {
+          operation: "judge",
+          model: "Mock judge",
+          providerRequests: 0,
+          inputTokens: null,
+          outputTokens: null,
+          costUsd: null,
+          durationMs: 0,
+        },
+      ],
     );
     await route.fulfill({ json: result });
   });
-  await page.addInitScript(() => {
-    Math.random = () => 0;
-  });
   await page.goto("/");
-  await page.getByRole("button", { name: /Deep.*Cloud/ }).click();
+  await page.evaluate(() => { Math.random = () => 0; });
+  await openDeep(page);
   await page.getByRole("button", { name: "Not now" }).click();
   await expect(
-    page.getByRole("button", { name: /customer-support-handbook.pdf.*Ready/ }),
+    page.getByRole("button", {
+      name: /customer-support-handbook.pdf.*(?:ready|Indexed|Keyword index)/i,
+    }),
   ).toBeVisible();
   await openChallenge(page, /WAWM/, /Trust deadline and the Meridian queue/);
   await expect(
-    page.getByRole("button", { name: /software-training-manual.pdf.*Ready/ }),
+    page.getByRole("button", {
+      name: /software-training-manual.pdf.*(?:ready|Indexed|Keyword index)/i,
+    }),
   ).toBeVisible();
   expect(indexes).toEqual([
     "/deep/customer-support-handbook.index.json",
@@ -198,18 +220,53 @@ test("loads only the missing companion handbook and highlights both exact citati
   await expect(
     page.getByRole("heading", { name: "Review claims" }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "1 of 2 claims supported" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Selected passages", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.locator(".source-panel .inline-evidence blockquote"),
+  ).toHaveCount(0);
   expect(posts).toBe(1);
+  const review = page.getByRole("link", { name: "Review claims" });
+  await review.click();
+  await expect(page.locator("#evidence-inspector")).toBeFocused();
+  await review.click();
+  await expect(page.locator("#evidence-inspector")).toBeFocused();
   await page
     .getByRole("list", { name: "Evaluated claims" })
     .getByRole("button", { name: /A Harborline takeover/ })
     .click();
+  await expect(page.locator(".deep-reference-evidence")).toBeVisible();
+  await expect(
+    page.locator(".source-panel .inline-evidence blockquote"),
+  ).toHaveCount(0);
+  await page.getByText("Technical details", { exact: true }).click();
+  await expect(
+    page.getByText(/Deep judge · Mock judge · validated output/),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Checked by rules.", { exact: true }),
+  ).toHaveCount(0);
+  await expect(page.locator(".deep-evidence > blockquote")).toHaveText(
+    citations.map(({ quote }) => quote),
+  );
+  await expect(
+    page.getByText("Surrounding text", { exact: true }).first(),
+  ).toBeVisible();
+  await page.getByText("Surrounding text", { exact: true }).first().click();
+  await expect(
+    page.locator(".deep-evidence-context[open] blockquote"),
+  ).toBeVisible();
   for (const [index, name] of [
     "customer-support-handbook",
     "software-training-manual",
   ].entries()) {
     await page
       .getByRole("button", {
-        name: new RegExp(`View original evidence.*${name}`),
+        name: new RegExp(`View in PDF.*${name}`),
       })
       .click();
     const viewer = page.getByRole("dialog");
@@ -221,18 +278,38 @@ test("loads only the missing companion handbook and highlights both exact citati
     expect(
       await viewer.locator(".viewer-evidence blockquote").textContent(),
     ).toBe(citations[index].quote);
+    await expect.poll(() => page.evaluate(() =>
+      [...(CSS.highlights.get("notebook-pdf-evidence") ?? [])].map((range) => range.toString()).join(" ").replace(/\s+/gu, " "),
+    )).toBe(citations[index].quote.replace(/\s+/gu, " "));
+    if (index === 0) {
+      await viewer.getByRole("button", { name: "Zoom in" }).click();
+      await expect.poll(() => page.evaluate(() => CSS.highlights.has("notebook-pdf-evidence"))).toBe(true);
+      await viewer.getByRole("button", { name: "Next evidence" }).press("Enter");
+      await expect(viewer.getByText("Evidence 2 of 2", { exact: false })).toBeVisible();
+      await expect(viewer.locator(".viewer-evidence blockquote")).toHaveText(citations[1].quote);
+    }
     await viewer.getByRole("button", { name: "Close preview" }).click();
+    await expect.poll(() => page.evaluate(() => CSS.highlights.has("notebook-pdf-evidence"))).toBe(false);
   }
 
   await page.getByRole("button", { name: /^Quick/ }).click();
   await expect(
     page.getByRole("region", { name: "Evaluation summary" }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: /Deep.*Cloud/ }).click();
+  await openDeep(page);
   await expect(
     page.getByRole("region", { name: "Evaluation summary" }),
   ).toBeVisible();
   expect(posts).toBe(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Switch color theme" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(
+    page.getByRole("heading", { name: "1 of 2 claims supported" }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    390,
+  );
 
   await page.getByRole("button", { name: "Deep privacy settings" }).click();
   await page.getByRole("button", { name: "Revoke cloud consent" }).click();
@@ -258,7 +335,7 @@ test("recovers a failed availability check without losing the prepared challenge
     else await route.fulfill({ json: { available: true, state: "ready" } });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: /Deep.*Cloud/ }).click();
+  await openDeep(page);
   await page.getByRole("button", { name: "Not now" }).click();
   await expect(
     page.getByRole("list", { name: "Attached sources" }).getByRole("listitem"),
@@ -292,4 +369,71 @@ test("recovers a failed availability check without losing the prepared challenge
   ).toBeVisible();
   expect(lookups).toBe(2);
   expect(inference).toBe(0);
+});
+
+test("cancelled Deep checks do not publish stale results", async ({ page }) => {
+  let posts = 0;
+  let releaseFirst!: () => void;
+  const first = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem("pinocchio-deep-cloud-consent-v2", "accepted");
+  });
+  await page.route("**/api/deep", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ json: { available: true, state: "ready" } });
+      return;
+    }
+    const request = route.request().postDataJSON();
+    expect(request.operation).toBe("full");
+    const source = request.sources[0];
+    const input = {
+      answer: request.answer,
+      coverage: "full" as const,
+      evidence: [evidenceRange(source, 0, source.text.length)],
+    };
+    const output = {
+      claims: [
+        {
+          id: "s1",
+          verdict: "supported",
+          reason: "Exact test match.",
+          evidenceIds: ["e1"],
+        },
+      ],
+    };
+    if (++posts === 1) await first;
+    await route
+      .fulfill({ json: summarizeJudgment(input, output, []) })
+      .catch((error) => {
+        if (posts !== 1) throw error;
+      });
+  });
+  await page.goto("/");
+  await page.evaluate(() => { Math.random = () => 0; });
+  await openDeep(page);
+  await expect(
+    page.getByRole("button", { name: /^customer-support-handbook\.pdf\b/i }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "Reference document" })
+    .fill("Returns require a receipt.");
+  await page
+    .getByRole("textbox", { name: "AI answer" })
+    .fill("Returns require a receipt.");
+  const check = page.getByRole("button", { name: "Check claims" });
+  await check.click();
+  await expect.poll(() => posts).toBe(1);
+  await page.getByRole("button", { name: "Cancel Deep" }).click();
+  releaseFirst();
+  await expect(
+    page.getByRole("region", { name: "Evaluation summary" }),
+  ).toHaveCount(0);
+  await check.click();
+  await expect(
+    page.getByRole("heading", { name: "1 of 1 claims supported" }),
+  ).toBeVisible();
+  expect(posts).toBe(2);
 });
