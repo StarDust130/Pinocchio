@@ -184,8 +184,10 @@ export function validVectors(vectors: unknown, count: number): vectors is Float3
   return true;
 }
 
-export function provisionalQueries(answer: string, statements?: readonly { text: string }[]) {
-  const parts = (statements ?? passages(answer)).map(({ text }) => text).filter(Boolean);
+export function provisionalQueries(answer: string, statements?: readonly { text: string; hypothesis?: string }[]) {
+  const parts = statements
+    ? statements.map(({ text, hypothesis }) => hypothesis ?? text).filter(Boolean)
+    : passages(answer).map(({ text }) => text);
   const groups: string[] = [];
   for (const part of parts) {
     const last = groups.at(-1);
