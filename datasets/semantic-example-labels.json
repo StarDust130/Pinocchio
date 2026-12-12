@@ -1,0 +1,48 @@
+{
+  "support": {
+    "Confirmation email": "supported",
+    "Urgent billing priority": "supported",
+    "Weekday support desk": "supported"
+  },
+  "refunds": {
+    "Premium free shipping": "supported",
+    "Unopened returns within 30 days of delivery": "supported",
+    "Customized products returnable": "contradicted",
+    "Seven-business-day refunds": "supported"
+  },
+  "benefits": {
+    "Gold members pay for delivery": "contradicted",
+    "Free gift wrapping": "contradicted",
+    "Personal adviser": "unsupported"
+  },
+  "plants": {
+    "Light energy stored as sugar": "supported",
+    "Oxygen released": "supported",
+    "Chlorophyll takes in light": "supported"
+  },
+  "newton": {
+    "Balanced forces keep stationary objects still": "supported",
+    "Net force causes acceleration": "supported",
+    "Action and reaction on same object": "contradicted"
+  },
+  "misconceptions": {
+    "Tilt has no effect on seasons": "contradicted",
+    "Less direct sunlight in summer": "contradicted",
+    "Closest to Sun in July": "contradicted"
+  },
+  "safety": {
+    "Operators can skip guard inspection": "contradicted",
+    "Visitors can cross the line": "contradicted"
+  },
+  "inspection": {
+    "Emergency stop works": "supported",
+    "Hose has a crack": "supported",
+    "Lift removed from service": "supported"
+  },
+  "facility": {
+    "East stairs clear": "supported",
+    "Loading bay exit clear": "contradicted",
+    "Alarms tested successfully this morning": "unsupported",
+    "Storage room panel indicates a fault": "supported"
+  }
+}
