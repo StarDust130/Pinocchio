@@ -14,6 +14,9 @@ import { embedDeep } from "../src/server/deep-gateway.ts";
 import type { Verdict } from "../src/engine/types.ts";
 
 const includeEmbeddings = process.argv.includes("--embed");
+const documentOnly = process.argv.find((arg) => arg.startsWith("--document="))?.slice("--document=".length);
+if (documentOnly && (!process.argv.includes("--indexes-only") || !deepExamples.some(({ id }) => id === documentOnly)))
+  throw new Error("Use --document with a valid example ID and --indexes-only.");
 const indexesOnly = process.argv.includes("--indexes-only");
 const hash = (bytes: Uint8Array) =>
   createHash("sha256").update(bytes).digest("hex");
@@ -178,10 +181,11 @@ const gold = [...entries.values()].map(({ challenge, labels }) => {
   };
 });
 if (errors.length) throw new Error(errors.join("\n"));
+const selectedFiles = documentOnly ? files.filter(({ example }) => example.id === documentOnly) : files;
 if (includeEmbeddings) {
-  const payloadBytes = files.reduce((total, { chunks }) =>
+  const payloadBytes = selectedFiles.reduce((total, { chunks }) =>
     total + chunks.reduce((bytes, chunk) => bytes + Buffer.byteLength(embeddingText(chunk)), 0), 0);
-  const batches = files.reduce((total, { chunks }) => total + Math.ceil(chunks.length / DEEP_LIMITS.batch), 0);
+  const batches = selectedFiles.reduce((total, { chunks }) => total + Math.ceil(chunks.length / DEEP_LIMITS.batch), 0);
   // Estimate conservatively at one token per UTF-8 byte and the published
   // $0.03/M input-token price for the pinned Vertex model.
   const estimatedCeilingUsd = payloadBytes * 0.03 / 1_000_000;
@@ -195,7 +199,7 @@ if (!indexesOnly) await writeFile(
 );
 
 let knownCost = 0;
-for (const { example, base, fingerprint, pageData, chunks } of files) {
+for (const { example, base, fingerprint, pageData, chunks } of selectedFiles) {
   const inputSha256 = hash(Buffer.from(indexInput(chunks)));
   const expectedSize =
     chunks.length * EMBEDDING_DIMENSIONS * Float32Array.BYTES_PER_ELEMENT;
