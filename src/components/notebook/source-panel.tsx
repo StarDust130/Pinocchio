@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, FileText, X } from "lucide-react";
 import { Upload } from "@/components/animate-ui/icons/upload";
-import type { Evidence, SourceText } from "@/engine";
+import type { Evidence, SourceText, Verdict } from "@/engine";
 import type { ImportProgress, ReferenceDocument } from "@/lib/documents";
 
 export type SourceAddress = Pick<SourceText, "sourceId" | "page">;
@@ -12,7 +12,7 @@ export function SourcePanel({
   documents,
   view,
   evidence,
-  contextOnly,
+  verdict,
   busy,
   progress,
   onNotes,
@@ -26,7 +26,7 @@ export function SourcePanel({
   documents: ReferenceDocument[];
   view: SourceAddress | null;
   evidence?: Evidence;
-  contextOnly: boolean;
+  verdict?: Verdict;
   busy: boolean;
   progress: ImportProgress | null;
   onNotes: (value: string) => void;
@@ -184,11 +184,19 @@ export function SourcePanel({
                 </>
               )}
             </div>
-            {(view.page !== undefined || (selected && contextOnly)) && (
+            {(view.page !== undefined || (selected && verdict)) && (
               <p className="pdf-caption">
                 {view.page !== undefined && <span>Extracted PDF text</span>}
-                {view.page !== undefined && selected && contextOnly && " · "}
-                {selected && contextOnly && <span>Source context</span>}
+                {view.page !== undefined && selected && verdict && " · "}
+                {selected && verdict && (
+                  <span>
+                    {verdict === "supported"
+                      ? "Supporting evidence"
+                      : verdict === "contradicted"
+                        ? "Contradicting evidence"
+                        : "Source context"}
+                  </span>
+                )}
               </p>
             )}
             <div
@@ -200,7 +208,7 @@ export function SourcePanel({
               {selected ? (
                 <>
                   {text.slice(0, selected.start)}
-                  <mark ref={highlight}>
+                  <mark ref={highlight} data-verdict={verdict}>
                     {text.slice(selected.start, selected.end)}
                   </mark>
                   {text.slice(selected.end)}
