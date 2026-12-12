@@ -19,6 +19,8 @@ export type EvaluationInput = (
 ) & {
   answer: string;
   mode?: Mode;
+  /** The caller already supplied one independently prepared factual claim. */
+  atomic?: true;
 };
 
 /** Page text is kept separate so segmentation cannot cross source boundaries. */
