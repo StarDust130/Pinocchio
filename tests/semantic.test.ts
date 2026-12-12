@@ -6,6 +6,52 @@ const entailment = { entailment: 0.98, contradiction: 0.01, neutral: 0.01 };
 const contradiction = { entailment: 0.01, contradiction: 0.98, neutral: 0.01 };
 const neutral = { entailment: 0.01, contradiction: 0.01, neutral: 0.98 };
 
+it("investigates temporal wording and verifies it when the claim retains the event", async () => {
+  const input = {
+    reference: "A bell rings during the rehearsal.",
+    answer: "The rehearsal includes a ringing bell.",
+  };
+  const score = vi.fn().mockResolvedValue(entailment);
+  expect((await evaluateSemantic(input, score)).claims[0].verdict).toBe(
+    "supported",
+  );
+  expect(score).toHaveBeenCalledOnce();
+  const omission = await evaluateSemantic(
+    { ...input, answer: "A bell rings." },
+    score,
+  );
+  expect(omission.claims[0].verdict).toBe("uncertain");
+});
+
+it("uses exhaustive neutral readings only for a missing detail about an aligned subject", async () => {
+  const reference =
+    "Zara lives in Leeds. Zara is 24 years old. Zara is a cheerful person.";
+  expect(
+    (
+      await evaluateSemantic(
+        { reference, answer: "Zara is a university student." },
+        async () => neutral,
+      )
+    ).claims[0].verdict,
+  ).toBe("unsupported");
+  expect(
+    (
+      await evaluateSemantic(
+        { reference, answer: "Rita is a university student." },
+        async () => neutral,
+      )
+    ).claims[0].verdict,
+  ).toBe("uncertain");
+  expect(
+    (
+      await evaluateSemantic(
+        { reference, answer: "Zara is an engineer." },
+        async () => contradiction,
+      )
+    ).claims[0].verdict,
+  ).toBe("uncertain");
+});
+
 it.each([
   [
     "Operators may start the lift only after checking the brake and recording the check.",
@@ -28,7 +74,8 @@ it.each([
     const score = vi.fn().mockResolvedValue(entailment);
     const result = await evaluateSemantic({ reference, answer }, score);
     expect(result.claims[0].verdict).toBe(verdict);
-    expect(score).not.toHaveBeenCalled();
+    // Keep deterministic contradictions, but let the model inspect ambiguity.
+    expect(score).toHaveBeenCalledTimes(verdict === "contradicted" ? 0 : 1);
   },
 );
 
@@ -88,7 +135,8 @@ it.each([
     const score = vi.fn().mockResolvedValue(entailment);
     const result = await evaluateSemantic({ reference, answer }, score);
     expect(result.claims[0].verdict).toBe("uncertain");
-    expect(score).not.toHaveBeenCalled();
+    // Scope and quantity checks veto acceptance after the model investigates.
+    expect(score).toHaveBeenCalled();
   },
 );
 
