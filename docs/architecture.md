@@ -25,9 +25,15 @@ The async evaluator shares Quick’s input preparation, claim extraction and ori
 
 The Notebook loads Transformers.js in a dedicated worker after consent. Model files are pinned to a Hugging Face revision and cached by the browser when storage permits. ONNX Runtime uses single-threaded CPU/WASM. The worker checks the complete pair against the 512-token limit with truncation disabled. Each run has a time limit and at most 24 comparisons. Cancellation, changing modes or leaving the workspace releases the worker. Quick uses its existing synchronous path and CLI.
 
+## Phase 3.5 Benchmark Lab
+
+The React-independent runner accepts engine adapters and source-separated cases. Quick calls the existing evaluator, browser Semantic uses the existing worker and cache, and Node Semantic uses local Q8 CPU inference with the same scoring and label mapping. Atomic inputs enter verification directly through the shared preparation path. End-to-end inputs follow the normal Playground extraction path.
+
+The runner matches spans, checks evidence provenance, and records metrics and failures in versioned JSON. It includes cancelled and failed gold claims in the denominator and keeps each track and runtime identifiable. The lab fetches the saved static report and keeps local runs in page memory. Opening a case in Playground passes its stable ID to load the original answer and source boundaries. See [Benchmark Lab](benchmark.md).
+
 ## Later phases
 
-Benchmark retrieval before expanding it. Node benchmarking needs its own runtime adapter. Deep calls a server-only Jev or LLM adapter with explicit user consent.
+Benchmark retrieval before expanding it. Deep calls a server-only Jev or LLM adapter with explicit user consent.
 
 Static examples and versioned benchmark JSON in Git. Session memory first; IndexedDB only if history matters. No remote database. Hosted endpoints must remain disabled until persistent/platform rate limiting, spending limits, input caps, timeouts and privacy notices are configured. Never expose API keys. Use text-based PDFs only at first.
 
