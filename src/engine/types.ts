@@ -28,6 +28,7 @@ export interface SourceText {
   sourceId: string;
   page?: number;
   text: string;
+  extraction?: "sparse";
 }
 
 /** Half-open UTF-16 offsets into the original input, as used by String.slice. */
@@ -93,6 +94,8 @@ export interface DeepClaimResult extends ClaimFinding {
   verifiedBy: "judge";
   ruleId?: never;
   unresolved?: true;
+  status?: "invalid-output" | "missing-judgment" | "invalid-citation" | "insufficient-coverage";
+  context?: Evidence[];
 }
 
 export interface DeepUsage {
@@ -102,6 +105,10 @@ export interface DeepUsage {
   outputTokens: number | null;
   costUsd: number | null;
   durationMs: number;
+  operation?: "embed" | "judge";
+  finishReason?: string;
+  outputPresent?: boolean;
+  errorType?: string;
 }
 
 export interface DeepResult extends ResultSummary {
@@ -110,6 +117,8 @@ export interface DeepResult extends ResultSummary {
   decision: "accept" | "reject" | "review";
   coverage: "full" | "retrieved";
   promptVersion: string;
+  validation: { complete: boolean; issues: string[]; affected: string[] };
+  attempts?: { stage: "judgment" | "repair"; issues: string[]; affected: string[]; requested: number; received: number }[];
   usage: DeepUsage[];
   retrieval: {
     ranges: Omit<Evidence, "quote">[];
