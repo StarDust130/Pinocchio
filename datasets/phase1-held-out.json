@@ -1,0 +1,26 @@
+[
+  {
+    "id": "museum-admission",
+    "reference": "The admission fee is EUR 12. Visitors may borrow audio guides if accompanied.",
+    "answer": "The admission fee is EUR 12.00. Visitors may not borrow audio guides if accompanied.",
+    "expected": ["supported", "contradicted"]
+  },
+  {
+    "id": "municipal-permits",
+    "reference": "Renewals are allowed within 5 days. Transfers are allowed within 10 days.",
+    "answer": "Attendees receive free catalogs.",
+    "expected": ["unsupported"]
+  },
+  {
+    "id": "equipment-manual",
+    "reference": "The crane capacity is 2000 kg. Operators may inspect the rig.",
+    "answer": "The crane capacity is 2500 kg.",
+    "expected": ["contradicted"]
+  },
+  {
+    "id": "community-center",
+    "reference": "The hall deposit is GBP 100. Bookings include access to chairs. The hall deposit is GBP 150.",
+    "answer": "The hall deposit is GBP 100.",
+    "expected": ["uncertain"]
+  }
+]
