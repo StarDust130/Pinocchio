@@ -128,7 +128,7 @@ it("reconsiders a supported finding when broader evidence reveals an exception",
   }));
   const result = await session.run({ sources, answer }, { signal });
   expect(operations).toEqual(["retrieved", "full"]);
-  expect(result).toMatchObject({ coverage: "full", decision: "reject", decisionExplanation: "Trial staff cannot access lockers." });
+  expect(result).toMatchObject({ coverage: "full", decision: "reject", decisionExplanation: "0 of 2 claims supported. Trial staff cannot access lockers." });
   expect(result?.claims.map(({ verdict }) => verdict)).toEqual(["contradicted", "unsupported"]);
 });
 
