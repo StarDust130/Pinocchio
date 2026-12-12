@@ -71,12 +71,15 @@ describe("Deep statement accountability", () => {
   it("retains both page-five facts with exact excerpts and isolates a conflicting duplicate", () => {
     const resend = [...judgmentRequest(input).excerpts].find(([, { evidence }]) =>
       evidence.quote.includes("previous link even if"))!;
-    const second = { ...first, id: "s2", evidenceIds: [resend[0]] };
+    const second = { ...first, id: "s2", reason: "Resending invalidates the previous link.", evidenceIds: [resend[0]] };
     const clean = summarizeJudgment(input, { claims: [first, second] }, []);
     expect(clean.claims.map(({ verdict }) => verdict)).toEqual(["supported", "supported"]);
     expect(clean.claims[1].evidence).toEqual([resend[1].evidence]);
     expect(clean.claims[1].evidence[0].page).toBe(5);
     expect(clean.decision).toBe("review");
+    expect(clean.decisionExplanation).toBe(
+      "Both claims are supported. An invitation expires after 72 hours. Resending invalidates the previous link.",
+    );
     expect(summarizeJudgment(input, { claims: [first, second, second] }, []).validation.complete).toBe(true);
     const duplicate = summarizeJudgment(input, {
       claims: [first, second, { ...second, verdict: "contradicted" }],
