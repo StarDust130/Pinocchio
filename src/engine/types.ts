@@ -12,10 +12,19 @@ export type RuleId =
   | "absent-topic"
   | "insufficient-evidence";
 
-export interface EvaluationInput {
-  reference: string;
+export type EvaluationInput = (
+  | { reference: string; sources?: never }
+  | { sources: readonly SourceText[]; reference?: never }
+) & {
   answer: string;
   mode?: Mode;
+};
+
+/** Page text is kept separate so segmentation cannot cross source boundaries. */
+export interface SourceText {
+  sourceId: string;
+  page?: number;
+  text: string;
 }
 
 /** Half-open UTF-16 offsets into the original input, as used by String.slice. */
@@ -25,7 +34,8 @@ export interface Span {
 }
 
 export interface Evidence extends Span {
-  sourceId: "reference";
+  sourceId: string;
+  page?: number;
   passageId: string;
   quote: string;
 }

@@ -6,7 +6,7 @@ import {
   type TextSpan,
 } from "./text.ts";
 import { amount, parseQuantity, quantity, type Quantity } from "./quantity.ts";
-import type { ClaimResult, Evidence } from "./types.ts";
+import type { ClaimResult, Evidence, SourceText } from "./types.ts";
 
 type Permission = {
   kind: "permission";
@@ -204,30 +204,40 @@ export function isScopeMarker(text: string): boolean {
   );
 }
 
-export function preparePassage({ span, fact }: ParsedPassage) {
+export function preparePassage(
+  { span, fact }: ParsedPassage,
+  { sourceId, page }: SourceText,
+  incomplete = false,
+) {
   const body = statement(span.text);
   const standalone = isStandalone(span.text);
   const evidence: Evidence = {
-    sourceId: "reference",
-    passageId: `reference:${span.start}`,
+    sourceId,
+    ...(page === undefined ? {} : { page }),
+    passageId:
+      page === undefined && sourceId === "reference"
+        ? `reference:${span.start}`
+        : JSON.stringify([sourceId, page ?? null, span.start]),
     quote: span.text,
     start: span.start,
     end: span.end,
   };
   return {
     body,
-    fact,
+    fact: incomplete ? null : fact,
+    incomplete,
     evidence,
     terms: terms(body),
     // An unresolved modifier, heading, or pronoun can constrain a fact elsewhere.
     context:
-      !fact &&
-      (contextual.test(body) ||
-        dependentSubject.test(body) ||
-        isScopeMarker(span.text) ||
-        (!standalone &&
-          !isNonFactual(span.text) &&
-          !/[.!?]$/u.test(span.text))),
+      incomplete ||
+      (!fact &&
+        (contextual.test(body) ||
+          dependentSubject.test(body) ||
+          isScopeMarker(span.text) ||
+          (!standalone &&
+            !isNonFactual(span.text) &&
+            !/[.!?]$/u.test(span.text)))),
   };
 }
 
@@ -349,7 +359,7 @@ export function verify(
 
   for (const passage of reference) {
     const proof =
-      exactEligible && body === passage.body
+      !passage.incomplete && exactEligible && body === passage.body
         ? "exact-fact"
         : compare(fact, passage.fact);
     if (proof === "exact-fact" || proof === "comparable-quantity") {

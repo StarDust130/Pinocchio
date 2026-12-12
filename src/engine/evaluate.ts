@@ -9,6 +9,7 @@ import type {
   ClaimResult,
   EvaluationInput,
   EvaluationResult,
+  SourceText,
 } from "./types.ts";
 
 export const INPUT_LIMITS = { reference: 50_000, answer: 5_000 } as const;
@@ -16,32 +17,62 @@ export const INPUT_LIMITS = { reference: 50_000, answer: 5_000 } as const;
 export function evaluate(input: EvaluationInput): EvaluationResult {
   if (
     !input ||
-    typeof input.reference !== "string" ||
-    typeof input.answer !== "string"
+    typeof input.answer !== "string" ||
+    (typeof input.reference !== "string" && !Array.isArray(input.sources))
   ) {
     throw new Error("Reference and answer must be text strings.");
   }
   if (input.mode !== undefined && input.mode !== "quick") {
     throw new Error("Only Quick mode is available.");
   }
-  for (const field of ["reference", "answer"] as const) {
-    if (input[field].length > INPUT_LIMITS[field]) {
-      throw new Error(
-        `The ${field} exceeds the ${INPUT_LIMITS[field]} character limit.`,
-      );
+  const sources: readonly SourceText[] = input.sources ?? [
+    { sourceId: "reference", text: input.reference },
+  ];
+  const keys = new Set<string>();
+  for (const source of sources) {
+    if (
+      !source ||
+      typeof source.sourceId !== "string" ||
+      !source.sourceId.trim() ||
+      typeof source.text !== "string" ||
+      (source.page !== undefined &&
+        (!Number.isSafeInteger(source.page) || source.page < 1))
+    ) {
+      throw new Error("Invalid reference document or page.");
     }
-    if (!input[field].trim()) {
-      throw new Error(
-        field === "reference"
-          ? "Enter a reference document."
-          : "Enter an AI answer.",
-      );
-    }
+    const key = JSON.stringify([source.sourceId, source.page ?? null]);
+    if (keys.has(key)) throw new Error("Duplicate reference document or page.");
+    keys.add(key);
   }
+  if (
+    sources.reduce((length, source) => length + source.text.length, 0) >
+    INPUT_LIMITS.reference
+  ) {
+    throw new Error(
+      `The reference exceeds the ${INPUT_LIMITS.reference} character limit.`,
+    );
+  }
+  if (!sources.some((source) => source.text.trim()))
+    throw new Error("Enter a reference document.");
+  if (input.answer.length > INPUT_LIMITS.answer) {
+    throw new Error(
+      `The answer exceeds the ${INPUT_LIMITS.answer} character limit.`,
+    );
+  }
+  if (!input.answer.trim()) throw new Error("Enter an AI answer.");
 
-  const reference = passages(input.reference)
-    .flatMap(parsePassage)
-    .map(preparePassage);
+  const reference = sources.flatMap((source) => {
+    const spans = passages(source.text);
+    const continues =
+      source.page !== undefined &&
+      keys.has(JSON.stringify([source.sourceId, source.page + 1])) &&
+      !/[.!?]["”']?$/u.test(source.text.trimEnd());
+    return spans.flatMap((span, index) =>
+      parsePassage(span).map((part) =>
+        preparePassage(part, source, continues && index === spans.length - 1),
+      ),
+    );
+  });
   if (reference.length === 0)
     throw new Error("The reference has no text passages.");
   const claims: ClaimResult[] = [];
