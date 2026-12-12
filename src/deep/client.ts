@@ -23,14 +23,20 @@ export class DeepRequestError extends Error {
   }
 }
 
-async function post<T>(endpoint: string, request: DeepRequest, signal: AbortSignal): Promise<T> {
+type BenchmarkContext = {id:string; observed:DeepUsage[]};
+async function post<T>(endpoint: string, request: DeepRequest, signal: AbortSignal, context?:BenchmarkContext): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (context) {
+    headers["X-Benchmark-Run"] = context.id;
+    headers["X-Benchmark-Operation"] = crypto.randomUUID();
+  }
   if (typeof window === "undefined") headers.Origin = new URL(endpoint).origin;
   const response = await fetch(endpoint, {
     method: "POST", headers, redirect: "error",
     body: JSON.stringify(request), signal, cache: "no-store",
   });
   const data = await response.json().catch(() => null);
+  if (context && data?.usage) context.observed.push(...(Array.isArray(data.usage) ? data.usage : [data.usage]));
   signal.throwIfAborted();
   if (!response.ok || !data) throw new DeepRequestError(data?.error ?? "Deep could not read the server response. Try again.",
     response.status, data?.usage, data?.code, response.headers.get("Retry-After"));
@@ -86,9 +92,9 @@ async function fingerprint(sources: readonly SourceText[]) {
   return INDEX_VERSION + ":" + [...new Uint8Array(hash)].map((v) => v.toString(16).padStart(2, "0")).join("");
 }
 
-async function embeddings(endpoint: string, values: string[], signal: AbortSignal) {
+async function embeddings(endpoint: string, values: string[], signal: AbortSignal, context?: BenchmarkContext) {
   const { embeddings, usage } = await post<{ embeddings: number[][]; usage: DeepUsage }>(
-    endpoint, { operation: "embed", values, consent: true }, signal,
+    endpoint, { operation: "embed", values, consent: true }, signal, context,
   );
   return { vectors: normalizedVectors(embeddings, values.length), usage };
 }
@@ -100,7 +106,15 @@ export class DeepSession {
   private busy = false;
   private lastPreparation?: { sources: readonly SourceText[]; usage: DeepUsage[]; durationMs: number };
 
-  constructor(private readonly endpoint = "/api/deep") {}
+  constructor(readonly endpoint = "/api/deep", private readonly benchmark?:BenchmarkContext) {}
+
+  // Independent busy flags and usage buffers, immutable completed vectors shared.
+  // Benchmark preparation is serialized by the adapter.
+  benchmarkWorker(id:string, observed:DeepUsage[]) {
+    const worker = new DeepSession(this.endpoint, {id, observed});
+    worker.prepared = this.prepared;
+    return worker;
+  }
 
   documentStatus(id: string) {
     const entry = this.prepared.get(id);
@@ -195,7 +209,7 @@ export class DeepSession {
       } finally { this.busy = false; }
     };
     if (typeof navigator !== "undefined" && navigator.locks) {
-      return navigator.locks.request("pinocchio-deep-evaluate", { ifAvailable: true }, (lock) => {
+      return navigator.locks.request("pinocchio-deep-evaluate", { ifAvailable: true, mode: this.benchmark ? "shared" : "exclusive" }, (lock) => {
         if (!lock) throw new Error("Another Deep check is already running.");
         return execute();
       });
@@ -274,7 +288,7 @@ export class DeepSession {
           for (let i = pending.completed; i < chunks.length; i += DEEP_LIMITS.batch) {
             stage?.(`Preparing search index · page chunks ${pending.completed}/${chunks.length}`);
             const batch = chunks.slice(i, i + DEEP_LIMITS.batch);
-            const result = await embeddings(this.endpoint, batch.map(embeddingText), signal);
+            const result = await embeddings(this.endpoint, batch.map(embeddingText), signal, this.benchmark);
             pending.vectors.set(result.vectors, i * EMBEDDING_DIMENSIONS);
             pending.completed += batch.length;
             const complete = pending.completed === chunks.length;
@@ -300,7 +314,7 @@ export class DeepSession {
       queries = [...new Set(provisionalQueries(answer, statements(answer, atomic)))];
       if (queries.length > DEEP_LIMITS.queryCount) throw new Error("This answer requires too many search queries.");
       if (!keywordOnly && indexes.some((item) => item.vectors)) {
-        const result = await embeddings(this.endpoint, queries.map(embeddingQuery), signal);
+        const result = await embeddings(this.endpoint, queries.map(embeddingQuery), signal, this.benchmark);
         usage.push(result.usage);
         vectors = result.vectors;
         strategy = "hybrid";
@@ -314,7 +328,7 @@ export class DeepSession {
 
     const statementIds = statements(answer, atomic);
     const check = async (request: Extract<DeepRequest, { operation: "full" | "retrieved" }>) => {
-      const checked = await post<DeepResult>(this.endpoint, request, signal);
+      const checked = await post<DeepResult>(this.endpoint, request, signal, this.benchmark);
       usage.push(...checked.usage);
       const coverage = request.operation === "full" && !request.partialReference ? "full" : "retrieved";
       const expected = statementIds.filter(({ id }) => !request.targets || request.targets.includes(id));
@@ -376,6 +390,7 @@ export class DeepSession {
         }
       } catch (error) {
         signal.throwIfAborted();
+        if (this.benchmark) throw error;
         if (error instanceof DeepRequestError && error.usage) usage.push(error.usage);
         warnings.push("The follow-up could not complete. Review the initial findings with their coverage limits.");
       }
