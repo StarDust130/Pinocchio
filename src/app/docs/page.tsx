@@ -1,6 +1,13 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { ArrowUpRight, ArrowRight, ChevronDown } from "lucide-react";
+import {
+  ArrowUpRight,
+  ArrowRight,
+  ChevronDown,
+  Headset,
+  GraduationCap,
+  ClipboardCheck,
+} from "lucide-react";
 import { NotebookHeading } from "@/components/notebook/notebook-heading";
 import { verdicts } from "@/components/notebook/result-view";
 import { evaluate } from "@/engine";
@@ -263,36 +270,55 @@ export default function Docs() {
           <section id="examples">
             <h2>Where this can help</h2>
             <p>
-              Explore these synthetic scenarios in the example library. They
-              draw inspiration from{" "}
+              Try these synthetic scenarios in Playground. They draw inspiration
+              from{" "}
               <a className="guide-link" href="https://frty2.ai/">
                 frty2
               </a>{" "}
               products and use fictional data.
             </p>
-            <dl className="guide-verdicts">
-              <div>
-                <dt>💬 WAWM</dt>
-                <dd>
-                  Check a support reply against a refund policy before promising
-                  a benefit.
-                </dd>
-              </div>
-              <div>
-                <dt>🎓 Academy</dt>
-                <dd>
-                  Compare a tutor’s explanation with the lesson to spot a
-                  misconception.
-                </dd>
-              </div>
-              <div>
-                <dt>🦺 Assure</dt>
-                <dd>
-                  Trace an inspection summary back to written observations and
-                  requirements.
-                </dd>
-              </div>
-            </dl>
+            <div className="guide-use-cases">
+              {[
+                {
+                  id: "refunds",
+                  title: "WAWM",
+                  icon: Headset,
+                  text: "Check a support reply against a refund policy before promising a benefit.",
+                  action: "Try the refund example",
+                },
+                {
+                  id: "newton",
+                  title: "Academy",
+                  icon: GraduationCap,
+                  text: "Compare a tutor’s explanation with the lesson to spot a misconception.",
+                  action: "Try the tutoring example",
+                },
+                {
+                  id: "safety",
+                  title: "Assure",
+                  icon: ClipboardCheck,
+                  text: "Trace an inspection summary back to written observations and requirements.",
+                  action: "Try the safety example",
+                },
+              ].map(({ id, title, icon: Icon, text, action }) => (
+                <Link
+                  key={id}
+                  href={`/?example=${id}`}
+                  className="guide-use-case"
+                >
+                  <span className="guide-use-icon">
+                    <Icon size={21} aria-hidden="true" />
+                  </span>
+                  <span>
+                    <strong>{title}</strong>
+                    <span>{text}</span>
+                    <b>
+                      {action} <ArrowUpRight size={15} aria-hidden="true" />
+                    </b>
+                  </span>
+                </Link>
+              ))}
+            </div>
           </section>
           <section id="privacy">
             <h2>Where your data goes</h2>
