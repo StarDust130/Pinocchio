@@ -2,6 +2,8 @@ import { expect, it } from "vitest";
 import { evaluate } from "../src/engine/index.ts";
 import { noseScale } from "../src/components/notebook/mascot";
 import {
+  claimExcerpts,
+  evidenceKind,
   orderClaims,
   resultSummary,
 } from "../src/components/notebook/result-view";
@@ -13,6 +15,19 @@ const missing = "Customers receive free maps.";
 const uncertain = "Returns are allowed within 10 days.";
 const question = "Can I borrow a bike?";
 const run = (answer: string) => evaluate({ reference, answer });
+
+it("gates proof and context on the claim verdict, judgment status and original source", () => {
+  const claim = run(match).claims[0];
+  const sources = [{ sourceId: "reference", text: reference }];
+  expect(evidenceKind(claim)).toBe("proof");
+  expect(claimExcerpts(claim, sources)).toEqual(claim.evidence);
+  expect(claimExcerpts(claim, [{ sourceId: "reference", text: conflict }])).toEqual([]);
+  expect(evidenceKind({ ...claim, verdict: "uncertain" })).toBe("context");
+  expect(claimExcerpts({ ...claim, verdict: "unsupported" }, sources)).toEqual([]);
+  expect(claimExcerpts({
+    ...claim, ruleId: undefined, verifiedBy: "judge", id: "claim:0", unresolved: true,
+  }, sources)).toEqual([]);
+});
 
 it.each([
   [match, "Everything matches."],
