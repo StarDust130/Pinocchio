@@ -1,0 +1,243 @@
+{
+  "development": [
+    [
+      "subscription",
+      "The monthly subscription costs $19. Customers can cancel their subscription at any time. Refunds are available within 14 days of purchase.",
+      "The monthly subscription costs $19. Refunds are available within 14 days of purchase.",
+      [
+        ["The monthly subscription costs $19.", "supported", [0]],
+        ["Refunds are available within 14 days of purchase.", "supported", [2]]
+      ]
+    ],
+    [
+      "refund-window",
+      "Customers may request a refund within 30 days of purchase.",
+      "Buyers have a 30-day window after purchase to ask for their money back.",
+      [
+        [
+          "Buyers have a 30-day window after purchase to ask for their money back.",
+          "supported",
+          [0]
+        ]
+      ]
+    ],
+    [
+      "cancellation-fee",
+      "All subscription cancellations are free of charge.",
+      "Subscribers must pay a fee to cancel their subscription.",
+      [
+        [
+          "Subscribers must pay a fee to cancel their subscription.",
+          "contradicted",
+          [0]
+        ]
+      ]
+    ],
+    [
+      "member-benefits",
+      "Premium members receive priority customer support and unlimited cloud storage.",
+      "Premium members receive prioritized customer assistance and complimentary access to advanced analytics.",
+      [
+        [
+          "Premium members receive prioritized customer assistance",
+          "supported",
+          [0]
+        ],
+        [
+          "complimentary access to advanced analytics.",
+          "unsupported",
+          [0],
+          "Premium members receive complimentary access to advanced analytics."
+        ]
+      ]
+    ],
+    [
+      "personal-profile",
+      "Babu is a cute boy. Babu lives in India. Babu is 21 years old.",
+      "Babu is adorable. Babu resides in India. Babu is 25 years old. Babu is intelligent. Babu doesn't live in India. Babu is probably a university student.",
+      [
+        ["Babu is adorable.", "supported", [0]],
+        ["Babu resides in India.", "supported", [1]],
+        ["Babu is 25 years old.", "contradicted", [2]],
+        ["Babu is intelligent.", "unsupported", [0, 1, 2]],
+        ["Babu doesn't live in India.", "contradicted", [1]],
+        ["Babu is probably a university student.", "unsupported", [0, 1, 2]]
+      ]
+    ],
+    [
+      "process",
+      "Oxygen is released during photosynthesis.",
+      "Photosynthesis releases oxygen.",
+      [["Photosynthesis releases oxygen.", "supported", [0]]]
+    ],
+    [
+      "training",
+      "Employees may operate machinery only after completing safety training and receiving supervisor approval.",
+      "Employees may operate machinery without completing safety training if their supervisor approves.",
+      [
+        [
+          "Employees may operate machinery without completing safety training if their supervisor approves.",
+          "contradicted",
+          [0]
+        ]
+      ]
+    ],
+    [
+      "unrelated-predicate",
+      "The day pass costs €8. A pass can be purchased online.",
+      "The day pass costs €9.",
+      [["The day pass costs €9.", "contradicted", [0]]]
+    ],
+    [
+      "pronominal-context",
+      "Lena lives in Ghent. She repairs vintage clocks.",
+      "Lena fixes old clocks.",
+      [["Lena fixes old clocks.", "supported", [0, 1]]]
+    ]
+  ],
+  "diagnostics": [
+    [
+      "zero-overlap",
+      "Automobiles are prohibited. Tickets are sold at reception.",
+      "Cars are forbidden.",
+      [["Cars are forbidden.", "supported", [0]]]
+    ],
+    [
+      "different-entity",
+      "The blue pump is leaking. The blue pump is shut down.",
+      "The green pump is leaking.",
+      [["The green pump is leaking.", "unsupported", [0, 1]]]
+    ],
+    [
+      "roles-reversed",
+      "The tenant paid the landlord.",
+      "The landlord paid the tenant.",
+      [["The landlord paid the tenant.", "unsupported", [0]]]
+    ],
+    [
+      "stronger-quantifier",
+      "Some volunteers completed the survey.",
+      "All volunteers completed the survey.",
+      [["All volunteers completed the survey.", "unsupported", [0]]]
+    ],
+    [
+      "hypothetical",
+      "If the pump fails, the alarm sounds.",
+      "The pump failed.",
+      [["The pump failed.", "unsupported", [0]]]
+    ],
+    [
+      "conditional-permission",
+      "Visitors can enter the observatory only if a guide is present.",
+      "Visitors are allowed to enter the observatory.",
+      [["Visitors are allowed to enter the observatory.", "uncertain", [0]]]
+    ],
+    [
+      "equivalent-condition",
+      "Visitors can enter the observatory only if a guide is present.",
+      "Entry to the observatory is permitted only when accompanied by a guide.",
+      [
+        [
+          "Entry to the observatory is permitted only when accompanied by a guide.",
+          "uncertain",
+          [0]
+        ]
+      ]
+    ],
+    [
+      "price-condition",
+      "The season pass costs €90. Listed prices exclude tax.",
+      "The season pass costs €90 including tax.",
+      [["The season pass costs €90 including tax.", "contradicted", [0, 1]]]
+    ],
+    [
+      "reversed-order",
+      "The permit is issued after payment.",
+      "Payment is made after the permit is issued.",
+      [["Payment is made after the permit is issued.", "contradicted", [0]]]
+    ],
+    [
+      "token-mismatch",
+      "The container weighs 12 kg.",
+      "The container weighs 21 kg.",
+      [["The container weighs 21 kg.", "contradicted", [0]]]
+    ],
+    [
+      "direction-synonym",
+      "The west gate is open.",
+      "The western gate is accessible.",
+      [["The western gate is accessible.", "supported", [0]]]
+    ],
+    [
+      "pronominal-interference",
+      "Talia photographed the heron. It was standing in shallow water.",
+      "Talia was standing in shallow water.",
+      [["Talia was standing in shallow water.", "unsupported", [0, 1]]]
+    ],
+    [
+      "punctuation-and-layout",
+      "WAREHOUSE NOTES\nGate closes at dusk\nDeliveries arrive on Tuesdays",
+      "Gate closes at dusk\nDeliveries arrive on Tuesdays",
+      [
+        ["Gate closes at dusk", "supported", [1]],
+        ["Deliveries arrive on Tuesdays", "supported", [2]]
+      ]
+    ]
+  ],
+  "heldOut": [
+    [
+      "animal-care",
+      "The clinic treats injured seabirds. It does not board pets.",
+      "The clinic provides care for hurt marine birds. The clinic boards pets.",
+      [
+        ["The clinic provides care for hurt marine birds.", "supported", [0]],
+        ["The clinic boards pets.", "contradicted", [0, 1]]
+      ]
+    ],
+    [
+      "water-meter",
+      "The water meter measures usage. The water meter costs £60.",
+      "The water meter costs £60.",
+      [["The water meter costs £60.", "supported", [1]]]
+    ],
+    [
+      "library-dates",
+      "The library opens on Sundays except during the festival.",
+      "The library opens on all Sundays.",
+      [["The library opens on all Sundays.", "contradicted", [0]]]
+    ],
+    [
+      "parts-list",
+      "The repair kit includes a spare gasket and a wrench.",
+      "The repair kit includes a replacement seal and a charger.",
+      [
+        ["The repair kit includes a replacement seal", "supported", [0]],
+        ["a charger.", "unsupported", [0], "The repair kit includes a charger."]
+      ]
+    ],
+    [
+      "weather-station",
+      "The ridge station passed calibration. The valley station failed calibration.",
+      "The ridge station failed calibration.",
+      [["The ridge station failed calibration.", "contradicted", [0]]]
+    ],
+    [
+      "drainage",
+      "The drainage pipe length is 2 metres. The drainage district publishes flood maps.",
+      "The drainage pipe length is 200 cm",
+      [["The drainage pipe length is 200 cm", "supported", [0]]]
+    ],
+    [
+      "competing-sources",
+      "The access gate opens at dawn. The access gate remains locked until noon.",
+      "The access gate opens at dawn.",
+      [["The access gate opens at dawn.", "uncertain", [0, 1]]]
+    ],
+    [
+      "unrelated-entity",
+      "Morgan restores old pianos. Morgan lives in Athens.",
+      "Lee restores old pianos.",
+      [["Lee restores old pianos.", "unsupported", [0, 1]]]
+    ]
+  ]
+}
