@@ -19,15 +19,25 @@ export function SemanticConsent({
         <Dialog.Backdrop className="semantic-backdrop" />
         <Dialog.Popup className="semantic-dialog">
           <span className="eyebrow">🧠 Semantic mode</span>
-          <Dialog.Title>Read for meaning.</Dialog.Title>
+          <Dialog.Title>Set up Semantic</Dialog.Title>
           <p>
-            Use a local model to check whether differently worded claims mean
-            the same thing as your source.
+            Semantic compares your answer with your source, even when they use
+            different words. It runs a small language model called{" "}
+            <a
+              className="semantic-model-link"
+              href="https://huggingface.co/Xenova/nli-deberta-v3-xsmall"
+              target="_blank"
+              rel="noreferrer"
+            >
+              DeBERTa XSmall
+            </a>
+            {" "}on this device.
           </p>
           <Dialog.Description>
-            First setup needs internet and about 123 MB for the model and
-            runtime. Your sources and answers stay in this browser. There’s no
-            per-check API cost.
+            The first time, download the model to this browser. You’ll need
+            internet and about 123 MB of space. After that, checks run here on
+            your device. Your text stays in this browser, and there’s no fee
+            for each check.
           </Dialog.Description>
           <div className="semantic-dialog-actions">
             <Dialog.Close type="button" className="text-button">
@@ -38,7 +48,7 @@ export function SemanticConsent({
               className="primary-button"
               onClick={onConfirm}
             >
-              Load local model
+              Download model
             </Button>
           </div>
         </Dialog.Popup>
