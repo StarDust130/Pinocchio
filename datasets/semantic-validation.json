@@ -1,0 +1,42 @@
+[
+  {
+    "reference": "The visitor entrance is on the east side of the building.",
+    "answer": "Visitors enter the building from the east.",
+    "verdict": "supported"
+  },
+  {
+    "reference": "The clinic reception opens on Tuesdays.",
+    "answer": "The clinic reception is closed on Tuesdays.",
+    "verdict": "contradicted"
+  },
+  {
+    "reference": "The park has a picnic area.",
+    "answer": "The park has drinking fountains.",
+    "verdict": "uncertain"
+  },
+  {
+    "reference": "Residents may reserve the hall with a valid building pass.",
+    "answer": "Residents can book the hall.",
+    "verdict": "uncertain"
+  },
+  {
+    "reference": "The passenger limit is 25 people.",
+    "answer": "The passenger limit is 30 people.",
+    "verdict": "contradicted"
+  },
+  {
+    "reference": "The museum opens on Mondays. The museum closes on Mondays.",
+    "answer": "The museum is open on Mondays.",
+    "verdict": "uncertain"
+  },
+  {
+    "reference": "The package includes a ceramic mug.",
+    "answer": "The package includes a cup.",
+    "verdict": "supported"
+  },
+  {
+    "reference": "The package includes a cup.",
+    "answer": "The package includes a ceramic mug.",
+    "verdict": "uncertain"
+  }
+]
