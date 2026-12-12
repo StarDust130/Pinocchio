@@ -42,3 +42,20 @@ done
 ```
 
 General extraction, retrieval and NLI accuracy remain open problems. Meaning can depend on context beyond one passage, particularly for implicit exceptions, attribution, role changes and cross-references. Keep the existing model until a candidate improves these failures on fresh data at a reasonable browser cost.
+
+## Version 2 refinement
+
+The [new measurements](../datasets/engineering-audit-v2.json) compare against `d0d055b`. The old held-out set is diagnostic in this comparison. The [fresh fixtures](../datasets/engineering-audit-fresh.json) were labeled before implementation and first scored after the engine was frozen. Use the command above with baseline `d0d055b` and add `fresh` to the suites.
+
+| Full-answer result | Quick before → after | Semantic before → after |
+| --- | ---: | ---: |
+| Correct verdicts across 57 claims | 14 → 16 | 35 → 41 |
+| Correct verdicts on 9 fresh claims | 0 → 1 | 2 → 6 |
+| False approvals across all suites | 0 → 0 | 0 → 0 |
+| False contradictions across all suites | 0 → 0 | 4 → 0 |
+| Missed contradictions across all suites | 12 → 12 | 6 → 6 |
+| Unnecessary abstentions across all suites | 43 → 41 | 17 → 15 |
+
+Both engines matched all 57 original claim spans before and after. Gold evidence counts were unchanged. On the fresh set, median Node evaluation time was 1.37 → 0.69 ms for Quick and 33.15 → 18.29 ms for Semantic. These small timing samples exclude model setup and do not establish a general speedup.
+
+Quick still abstains broadly on unfamiliar syntax. The new named-subject check handles a narrow surface form, and an omitted list item can be unresolved if the list or entity is ambiguous. Semantic compares one recognized quantity per side through Quick’s parser. Two of the fresh contradictions were still missed in Semantic.
