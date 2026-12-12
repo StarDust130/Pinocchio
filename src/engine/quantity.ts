@@ -1,0 +1,52 @@
+export interface Quantity {
+  value: bigint;
+  unit: string;
+}
+
+export const amount = "((?:\\d{1,9}|\\d{1,3}(?:,\\d{3}){1,2})(?:\\.\\d{1,6})?)";
+const currencyCode = "USD|EUR|GBP|CAD|AUD|JPY|INR";
+const currencyPrefix = new RegExp(
+  `^(${currencyCode}|[$€£¥₹])\\s*${amount}$`,
+  "iu",
+);
+const currencySuffix = new RegExp(`^${amount}\\s+(${currencyCode})$`, "iu");
+const measurement = new RegExp(
+  `^${amount}(?:\\s*(%|kg|g|mg|km|m|cm|mm|lb|oz|ml|mL|L|liters?|minutes?|hours?|days?|weeks?|months?|years?|seats?|items?|units?))?$`,
+  "u",
+);
+
+const conversions = new Map<string, [unit: string, factor: bigint]>([
+  ["kg", ["mg", 1_000_000n]],
+  ["g", ["mg", 1_000n]],
+  ["km", ["mm", 1_000_000n]],
+  ["m", ["mm", 1_000n]],
+  ["cm", ["mm", 10n]],
+  ["L", ["ml", 1_000n]],
+  ["liter", ["ml", 1_000n]],
+  ["mL", ["ml", 1n]],
+  ["hour", ["minute", 60n]],
+  ["week", ["day", 7n]],
+]);
+
+export function quantity(amount: string, unit: string): Quantity {
+  // Work in millionths of the base unit so decimals and conversions compare exactly.
+  const [whole, fraction = ""] = amount.replaceAll(",", "").split(".");
+  const value = BigInt(whole + fraction.padEnd(6, "0"));
+  const singular =
+    /^(?:liters|minutes|hours|days|weeks|months|years|seats|items|units)$/u.test(
+      unit,
+    )
+      ? unit.slice(0, -1)
+      : unit;
+  const [base, factor] = conversions.get(singular) ?? [singular, 1n];
+  return { value: value * factor, unit: base };
+}
+
+export function parseQuantity(text: string): Quantity | null {
+  const prefixed = currencyPrefix.exec(text);
+  if (prefixed) return quantity(prefixed[2], prefixed[1].toUpperCase());
+  const suffixed = currencySuffix.exec(text);
+  if (suffixed) return quantity(suffixed[1], suffixed[2].toUpperCase());
+  const measured = measurement.exec(text);
+  return measured ? quantity(measured[1], measured[2] ?? "") : null;
+}
