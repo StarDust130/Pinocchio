@@ -26,7 +26,8 @@ export function orderClaims(claims: ClaimResult[]) {
   );
 }
 
-export function resultSummary({ counts, claims }: EvaluationResult) {
+export function resultSummary(result: EvaluationResult) {
+  const { claims, counts } = result;
   const total = claims.length;
   if (!total)
     return {
@@ -35,6 +36,8 @@ export function resultSummary({ counts, claims }: EvaluationResult) {
       detail:
         "Add an answer with checkable facts to get a verified match score.",
     };
+  if (counts.supported === total && result.mode === "deep" && result.decision === "review")
+    return { emoji: "🤔", heading: "The checked claims need review.", detail: "The selected evidence supports the claims. Review the rest of the reference for exceptions." };
   if (counts.supported === total)
     return { emoji: "✅", heading: "Everything matches." };
   if (counts.contradicted === total)
