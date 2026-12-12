@@ -1,11 +1,24 @@
 import Link from "next/link";
+import type { Metadata } from "next";
+import { ArrowUpRight, ArrowRight, ChevronDown } from "lucide-react";
+import { NotebookHeading } from "@/components/notebook/notebook-heading";
+import { verdicts } from "@/components/notebook/result-view";
+import { evaluate } from "@/engine";
+import { Chapters, ClaimDemo } from "./guide";
+import "./guide.css";
+
+export const metadata: Metadata = {
+  title: "Field guide · Pinocchio",
+  description:
+    "Try a claim, choose an evaluation mode and learn how to read evidence in Pinocchio.",
+};
 
 const modes = [
   {
     id: "quick",
     name: "Quick",
     icon: "⚡",
-    status: "Available",
+    status: "Local rules",
     intro: "Checks whether claims match the reference using local rules.",
     steps: [
       "Split the answer into claims",
@@ -24,7 +37,7 @@ const modes = [
     id: "semantic",
     name: "Semantic",
     icon: "🧠",
-    status: "Available · Local model",
+    status: "On-device model",
     intro:
       "Checks differently worded claims with Quick’s rules and a local language model.",
     steps: [
@@ -46,9 +59,8 @@ const modes = [
     id: "deep",
     name: "Deep",
     icon: "🔬",
-    status: "Local preview",
-    intro:
-      "Investigate harder claims where several passages may matter.",
+    status: "Local preview · Cloud",
+    intro: "Investigate harder claims where several passages may matter.",
     steps: [
       "Read small references in full or search a prepared index",
       "Check the claims with Gemini after cloud consent",
@@ -61,164 +73,252 @@ const modes = [
       "With consent, Gemini via Vercel AI Gateway receives the answer and source text. For hybrid search, Cloudflare Workers AI receives document chunks and answer-derived queries. Optional index storage stays in your browser.",
     source: "Weekend parking is free. Event-day parking costs $10.",
     answer: "Parking is free every weekend, even on event days.",
-    output:
-      "Doesn’t match. Event-day parking costs $10.",
+    output: "Doesn’t match. Event-day parking costs $10.",
   },
 ] as const;
 
+const meanings = {
+  supported: "The source supports this claim, including its conditions.",
+  contradicted:
+    "A passage conflicts with the claim. Check dates, numbers and exceptions.",
+  unsupported:
+    "The checker found no support for this claim in the supplied material.",
+  uncertain:
+    "The checker couldn’t settle the claim. Review the wording and surrounding context.",
+};
+
 export default function Docs() {
+  const reference = "Returns are allowed within 30 days.";
+  const examples = [
+    reference,
+    "Returns are allowed within 60 days.",
+    "Customers receive free replacements.",
+    "Returns are allowed within 30 days without a receipt.",
+  ].map((answer) => ({ answer, result: evaluate({ reference, answer }) }));
   return (
-    <main id="main" className="notebook-main docs-page">
-      <p className="kicker">Pinocchio / Docs</p>
-      <h1>Reading the evidence.</h1>
-      <p>
-        Pinocchio checks the claims in an AI answer against the reference
-        material you provide. Your sources and answer stay in your browser.
-      </p>
-      <section
-        id="benchmark"
-        className="mode-doc"
-        aria-labelledby="benchmark-guide"
-      >
-        <header>
-          <h2 id="benchmark-guide">📊 How Benchmark Lab scores the checker</h2>
-        </header>
-        <p>
-          Groundedness counts the claims a checker supports in one answer.
-          Benchmark accuracy counts the verdicts that agree with the gold labels
-          across a set of tests, including missing claims in the denominator.
-        </p>
-        <p>
-          End-to-end runs start with a complete answer. Standalone runs give
-          each prepared claim straight to the verifier. Correctly detecting a
-          contradiction or genuine uncertainty counts as a pass.
-        </p>
-        <p>
-          The examples and gold labels are synthetic and AI-authored. They still
-          need human review. Held-out cases stay separate from the cases we use
-          to improve the engines. The saved report ran on Node CPU. New local
-          runs use your browser, including WASM for Semantic.
-        </p>
-        <Link href="/benchmark">Open Benchmark Lab ↗</Link>
-      </section>
-      <section id="modes" className="mode-docs" aria-labelledby="modes-title">
-        <h2 id="modes-title">How it works</h2>
-        <nav aria-label="Jump to an evaluation mode">
-          {modes.map(({ id, name, icon }) => (
-            <a key={id} href={`#${id}`}>
-              <span aria-hidden="true">{icon}</span> {name}
-            </a>
-          ))}
-        </nav>
-        {modes.map((mode) => (
-          <section
-            key={mode.id}
-            id={mode.id}
-            className="mode-doc"
-            aria-labelledby={`${mode.id}-title`}
-          >
-            <header>
-              <h3 id={`${mode.id}-title`}>
-                <span aria-hidden="true">{mode.icon}</span> {mode.name}
-              </h3>
-              <span className="mode-status" data-available={mode.id !== "deep"}>
-                {mode.status}
-              </span>
-            </header>
-            <p>{mode.intro}</p>
-            <ol className="mode-flow" aria-label={`${mode.name} workflow`}>
-              {mode.steps.map((step, index) => (
-                <li key={step}>
-                  {index > 0 && <span aria-hidden="true">→</span>}
-                  {step}
-                </li>
-              ))}
-            </ol>
-            <dl>
-              <dt>When to use it</dt>
-              <dd>{mode.use}</dd>
-              <dt>Where it fails</dt>
-              <dd>{mode.limit}</dd>
-              <dt>Privacy and cost</dt>
-              <dd>{mode.privacy}</dd>
-            </dl>
-            <figure className="mode-example">
-              <figcaption>
-                {mode.id === "deep"
-                  ? "Illustrative example · upcoming"
-                  : `Verified ${mode.name} example`}
-              </figcaption>
-              <dl>
-                <dt>Reference</dt>
-                <dd>{mode.source}</dd>
-                <dt>AI answer</dt>
-                <dd>{mode.answer}</dd>
-                <dt>Result</dt>
-                <dd>{mode.output}</dd>
-              </dl>
-            </figure>
+    <main id="main" className="notebook-main guide">
+      <NotebookHeading
+        guide
+        description="Learn how Pinocchio checks an AI answer, one claim at a time."
+      />
+      <div className="guide-layout">
+        <Chapters />
+        <article>
+          <section id="start">
+            <div className="guide-intro">
+              <h2>Try a claim</h2>
+              <Link href="/" className="guide-link">
+                Open Playground <ArrowUpRight size={16} />
+              </Link>
+            </div>
+            <p>
+              One return policy, four possible answers. Pick a claim to see how
+              Quick checks it.
+            </p>
+            <ClaimDemo examples={examples} reference={reference} />
           </section>
-        ))}
-      </section>
-      <h2>Where this can help</h2>
-      <p>
-        These synthetic examples are inspired by{" "}
-        <a href="https://frty2.ai/">frty2</a> products. They run in Pinocchio’s
-        playground and do not use or describe frty2’s systems.
-      </p>
-      <dl>
-        <dt>💬 WAWM · AI assistants</dt>
-        <dd>Support policy → customer reply → check refunds and benefits.</dd>
-        <dt>🎓 Academy · AI tutoring</dt>
-        <dd>Lesson → tutor explanation → spot misconceptions.</dd>
-        <dt>🦺 Assure · Inspection</dt>
-        <dd>
-          Written inspection notes → summary → check observations and
-          requirements.
-        </dd>
-      </dl>
-      <h2>Bring your sources</h2>
-      <p>
-        Paste text or add up to five UTF-8 TXT or text-based PDF files. Each
-        file can be up to 10 MB. The workspace accepts up to 50 PDF pages and
-        50,000 source characters together, plus a 5,000-character answer. PDF
-        previews show extracted text and its page number. Scanned and partially
-        scanned PDFs require a text copy.
-      </p>
-      <h2>Read each verdict</h2>
-      <dl>
-        <dt>Matches</dt>
-        <dd>The check found source evidence supporting the claim.</dd>
-        <dt>Doesn’t match</dt>
-        <dd>The check found evidence that conflicts with the claim.</dd>
-        <dt>No proof found</dt>
-        <dd>The provided text lacks support within Quick’s rules.</dd>
-        <dt>Not sure</dt>
-        <dd>
-          The check could not resolve the claim. Review its context and
-          evidence.
-        </dd>
-      </dl>
-      <p>
-        The verified match percentage counts supported claims out of all claims
-        the evaluator extracted. At 0%, the evaluator verified zero matches.
-        Answers without factual claims show N/A.
-      </p>
-      <h2>Inspect and export</h2>
-      <p>
-        Select a highlighted claim to inspect its reason, source, and exact
-        passage. Download JSON to keep the report and its source addresses.
-        Workspace content stays in memory for the current page.
-      </p>
-      <p>
-        In Semantic, each claim shows whether rules or the local model made the
-        finding. Technical details show model scores for each comparison. The
-        scores can be wrong and are separate from the verified match percentage.
-        If local setup fails, you can retry or run Quick immediately.
-      </p>
-      <Link className="primary-button" href="/">
-        Open the playground
-      </Link>
+          <section id="modes">
+            <h2>Choose an evaluation mode</h2>
+            <p>
+              Start with Quick for direct facts. Switch modes when the wording
+              or the source gets more complex.
+            </p>
+            <div className="guide-modes">
+              {modes.map((mode) => (
+                <section id={mode.id} key={mode.id} className="guide-mode">
+                  <header>
+                    <span aria-hidden="true">{mode.icon}</span>
+                    <h3>{mode.name}</h3>
+                    <small>{mode.status}</small>
+                  </header>
+                  <p>{mode.intro}</p>
+                  <details>
+                    <summary>
+                      How {mode.name} works <ChevronDown size={16} />
+                    </summary>
+                    <ol>
+                      {mode.steps.map((step) => (
+                        <li key={step}>{step}</li>
+                      ))}
+                    </ol>
+                    <dl>
+                      {[
+                        ["Best for", mode.use],
+                        ["Limitations", mode.limit],
+                        ["Privacy & cost", mode.privacy],
+                      ].map(([label, copy]) => (
+                        <div key={label}>
+                          <dt>{label}</dt>
+                          <dd>{copy}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <figure>
+                      <figcaption className="guide-label">
+                        {mode.id === "deep"
+                          ? "Illustrative example"
+                          : mode.name + " example"}
+                      </figcaption>
+                      <p>{mode.source}</p>
+                      <p>
+                        <b>AI answer</b> · {mode.answer}
+                      </p>
+                      <p>
+                        <b>Verdict</b> · {mode.output}
+                      </p>
+                    </figure>
+                  </details>
+                </section>
+              ))}
+            </div>
+          </section>
+          <section id="sources">
+            <h2>Bring your sources</h2>
+            <p>
+              Paste a reference or drop up to five files into Playground. Each
+              file can be up to 10 MB. The AI answer has a separate limit of
+              5,000 characters.
+            </p>
+            <div className="guide-table">
+              <table aria-label="Source limits by mode">
+                <thead>
+                  <tr>
+                    <th scope="col">Input</th>
+                    <th scope="col">Quick &amp; Semantic</th>
+                    <th scope="col">Deep</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row">Files</th>
+                    <td>TXT, PDF</td>
+                    <td>TXT, PDF, Markdown</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Source text</th>
+                    <td>50,000 characters</td>
+                    <td>600,000 characters</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">PDF pages</th>
+                    <td>50 total</td>
+                    <td>100 per file, 300 total</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p>
+              Use PDFs with selectable text. Quick and Semantic need a text copy
+              of scanned pages. Deep flags partial extraction. Check the
+              original page when a table, drawing or column affects the answer.
+            </p>
+          </section>
+          <section id="verdicts">
+            <h2>Read the verdicts</h2>
+            <dl className="guide-verdicts">
+              {Object.entries(verdicts).map(([key, { label, emoji }]) => (
+                <div key={key} data-verdict={key}>
+                  <dt>
+                    <span aria-hidden="true">{emoji}</span> {label}
+                  </dt>
+                  <dd>{meanings[key as keyof typeof meanings]}</dd>
+                </div>
+              ))}
+            </dl>
+            <h3>Inspect and export</h3>
+            <p>
+              Select a highlighted claim in Playground to see its reason and any
+              cited passages. For a PDF, open the citation to check the page.
+              Download JSON to keep the report with its source locations.
+            </p>
+            <p>
+              Semantic shows whether a rule or the model made the finding. Its
+              comparison scores can be wrong. If setup fails, retry or switch to
+              Quick.
+            </p>
+          </section>
+          <section id="benchmark">
+            <h2>How Benchmark Lab scores the checker</h2>
+            <p>
+              <b>Groundedness</b> measures the share of extracted claims the
+              source supports. Three supported claims out of four give an answer
+              75%. If there are no factual claims, the score is N/A.
+            </p>
+            <p>
+              <b>Verdict accuracy</b> measures agreement with independently
+              assigned labels. If the checker correctly flags the fourth claim
+              as a contradiction, it can score 4 out of 4 on that same answer.
+            </p>
+            <p>
+              End-to-end runs start with whole answers. Standalone runs check
+              one prepared claim at a time. Missing claims and errors stay in
+              the denominator. The current labels are AI-authored and await
+              human review. Published runs use Node, while local browser runs
+              use WASM for Semantic.
+            </p>
+            <Link href="/benchmark" className="guide-link">
+              Open Benchmark Lab <ArrowUpRight size={16} />
+            </Link>
+          </section>
+          <section id="examples">
+            <h2>Where this can help</h2>
+            <p>
+              Explore these synthetic scenarios in the example library. They
+              draw inspiration from{" "}
+              <a className="guide-link" href="https://frty2.ai/">
+                frty2
+              </a>{" "}
+              products and use fictional data.
+            </p>
+            <dl className="guide-verdicts">
+              <div>
+                <dt>💬 WAWM</dt>
+                <dd>
+                  Check a support reply against a refund policy before promising
+                  a benefit.
+                </dd>
+              </div>
+              <div>
+                <dt>🎓 Academy</dt>
+                <dd>
+                  Compare a tutor’s explanation with the lesson to spot a
+                  misconception.
+                </dd>
+              </div>
+              <div>
+                <dt>🦺 Assure</dt>
+                <dd>
+                  Trace an inspection summary back to written observations and
+                  requirements.
+                </dd>
+              </div>
+            </dl>
+          </section>
+          <section id="privacy">
+            <h2>Where your data goes</h2>
+            <p>
+              <b>Quick and Semantic</b> check your text on this device. Semantic
+              asks before downloading its model and runtime, about 123 MB in
+              total. The browser can cache these files.
+            </p>
+            <p>
+              <b>Deep</b> is available through an enabled local development
+              server. With consent, it sends your answer and source text to
+              Gemini through Vercel AI Gateway. Hybrid search also sends
+              passages and queries to Cloudflare. Provider charges may apply.
+            </p>
+            <p>
+              Playground keeps edits on the current page. Deep can remember
+              indexes on this device if you opt in. Benchmark Lab stores its
+              latest local report in the browser tab until you clear it or end
+              the session.
+            </p>
+            <Link href="/" className="primary-button">
+              Open Playground <ArrowRight size={17} />
+            </Link>
+          </section>
+        </article>
+      </div>
     </main>
   );
 }
