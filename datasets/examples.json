@@ -13,9 +13,6 @@
     "answer": "Customers receive free replacements.",
     "expected": [
       "unsupported"
-    ],
-    "baselineExpected": [
-      "uncertain"
     ]
   },
   {
