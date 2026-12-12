@@ -6,7 +6,8 @@ test("checks an example, selects evidence, exports the report and clears stale r
   page,
 }) => {
   await page.goto("/");
-  await page.getByLabel("Load an example").selectOption("mixed");
+  await page.getByText("Example library", { exact: false }).click();
+  await page.getByRole("button", { name: /Mixed verdicts/ }).click();
   await page.getByRole("button", { name: "Check claims" }).click();
   await expect(
     page.getByRole("heading", { name: "Here’s what we found." }),
@@ -49,7 +50,7 @@ test("checks an example, selects evidence, exports the report and clears stale r
     page.getByRole("heading", { name: "Here’s what we found." }),
   ).toHaveCount(0);
   await page.getByRole("textbox", { name: "AI answer" }).press("Control+Enter");
-  await expect(page.locator(".score-reading strong")).toHaveText("0%");
+  await expect(page.getByText("0 of 1 claims verified.")).toBeVisible();
   await expect(
     page
       .getByRole("region", { name: "Evaluation summary" })
@@ -265,7 +266,9 @@ test("filters expandable claims and grows the nose from contradictions only", as
       .evaluate((element) => getComputedStyle(element).animationName),
   ).toBe("none");
   const comparison = page.locator('.claim-comparison[data-quantity="true"]');
-  await expect(comparison.locator(".said-block")).toContainText("60 days");
+  await expect(
+    page.locator('.claim-row[data-verdict="contradicted"] .claim-title'),
+  ).toContainText("60 days");
   await expect(comparison.locator(".source-block")).toContainText("30 days");
   await page
     .getByRole("group", { name: "Filter by verdict" })
