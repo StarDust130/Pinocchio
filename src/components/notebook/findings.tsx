@@ -372,7 +372,11 @@ export function Findings({
                         </div>
                       </div>
                       <details className="technical technical-panel">
-                        <summary><span aria-hidden="true">🧪</span> Technical details <span className="disclosure-hint">Model and evidence scores</span></summary>
+                        <summary>
+                          <span aria-hidden="true">🧪</span>
+                          <span>Technical details</span>
+                          <span className="disclosure-hint">Model and evidence scores</span>
+                        </summary>
                         <p>
                           {claim.verifiedBy === "rules" && (
                             <>
