@@ -21,10 +21,7 @@ import type {
 
 export const INPUT_LIMITS = { reference: 50_000, answer: 5_000 } as const;
 
-export function prepareEvaluation(
-  input: EvaluationInput,
-  splitAnswer = splitAnswerClaims,
-) {
+export function prepareEvaluation(input: EvaluationInput) {
   if (
     !input ||
     typeof input.answer !== "string" ||
@@ -94,7 +91,7 @@ export function prepareEvaluation(
       unresolvedAnswerScope = true;
       continue;
     }
-    for (const { span: part, fact } of splitAnswer(span)) {
+    for (const { span: part, fact, hypothesis } of answerClaims(span)) {
       const finding = unresolvedAnswerScope
         ? {
             verdict: "uncertain" as const,
@@ -103,9 +100,10 @@ export function prepareEvaluation(
               "A separate scope heading or qualifier in the answer may affect this claim.",
             evidence: [],
           }
-        : verify(part.text, fact, reference);
+        : verify(hypothesis ?? part.text, fact, reference);
       claims.push({
         ...part,
+        ...(hypothesis === undefined ? {} : { hypothesis }),
         ...finding,
         verifiedBy: "rules",
       });
@@ -113,6 +111,43 @@ export function prepareEvaluation(
   }
 
   return { sources, reference, claims };
+}
+
+function answerClaims(span: TextSpan): (ReturnType<
+  typeof parsePassage
+>[number] & {
+  hypothesis?: string;
+})[] {
+  const independent = splitAnswerClaims(span);
+  if (independent.length !== 1) return independent;
+  if (
+    /[,;:?!“”"()]|\b(?:if|unless|except|only|when|while|before|after|without|not|never|no|or|to)\b/iu.test(
+      span.text.split(/\s+and\s+/iu)[0],
+    )
+  )
+    return independent;
+  const parts = clauses(span);
+  if (parts.length !== 2 || !/\s+and\s+/iu.test(span.text)) return independent;
+  const prefix =
+    /^([\p{L} -]+?\s+(?:includes?|contains?|receives?|offers?|provides?|sells?))\s+\S/iu.exec(
+      parts[0].text,
+    )?.[1];
+  // Recognize a second noun phrase with a determiner or an adjectival modifier.
+  // A bare phrase like "handle complaints" could instead be a second verb.
+  if (
+    !prefix ||
+    !/^(?:(?:a|an|the|some)\s+|\p{L}+(?:ary|ive|ous|al|less)\s+)\p{L}/iu.test(
+      parts[1].text,
+    ) ||
+    /[;:?!“”"()]|\b(?:if|unless|except|only|when|while|before|after|without|not|never|no|or|but|is|are|was|were|has|have|can|may|must)\b/iu.test(
+      parts[1].text,
+    )
+  )
+    return independent;
+  return [
+    ...parsePassage(parts[0]),
+    { span: parts[1], fact: null, hypothesis: `${prefix} ${parts[1].text}` },
+  ];
 }
 
 function splitAnswerClaims(span: TextSpan) {
