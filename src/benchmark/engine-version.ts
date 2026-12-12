@@ -10,6 +10,12 @@ export function engineVersion() {
     ...files.map((file) => `src/engine/${file}`),
     "src/lib/nli-score.ts",
     "src/lib/semantic.worker.ts",
+    "src/deep/contracts.ts",
+    "src/deep/judge.ts",
+    "src/deep/retrieval.ts",
+    "src/deep/client.ts",
+    "src/server/deep-gateway.ts",
+    "src/server/deep-route.ts",
     "package-lock.json",
   ]) {
     hash.update(path + "\0");
