@@ -856,6 +856,30 @@ summary {
   line-height: 1.25;
   letter-spacing: -0.04em;
 }
+.findings-title-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.how-it-works-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 560;
+  text-decoration: none;
+}
+.how-it-works-link:hover,
+.how-it-works-link:focus-visible {
+  color: var(--match);
+}
+.how-it-works-link:focus-visible {
+  outline: 2px solid var(--match);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
 .verdict-filters {
   display: flex;
   flex-wrap: wrap;
