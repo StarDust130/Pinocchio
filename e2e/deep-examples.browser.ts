@@ -558,7 +558,7 @@ test("keeps textless pages addressable in Deep while reporting partial coverage"
     }
     const request = route.request().postDataJSON();
     posted.push(request);
-    expect(request).toMatchObject({ operation: "full", partialReference: true, sources: [{ page: 2 }] });
+    expect(request).toMatchObject({ operation: "full", partialReference: true, sources: [{ page: posted.length === 1 ? 2 : 1 }] });
     const source = request.sources[0];
     const input = { answer, coverage: "retrieved" as const, evidence: [evidenceRange(source, 0, source.text.length)] };
     await route.fulfill({ json: summarizeJudgment(input, { claims: [
@@ -582,4 +582,16 @@ test("keeps textless pages addressable in Deep while reporting partial coverage"
   await page.getByText("Run details", { exact: false }).click();
   await expect(page.getByText(/1 PDF page\(s\) contain very little extractable text/)).toBeVisible();
   expect(posted).toHaveLength(1);
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await upload.setInputFiles({
+    name: "illustrated.pdf", mimeType: "application/pdf",
+    buffer: pagePdf([answer + "\nDrill records must be documented each month."], 1),
+  });
+  await expect(page.getByRole("button", { name: /^illustrated\.pdf/ })).toBeVisible();
+  await page.getByRole("textbox", { name: "AI answer" }).fill(answer);
+  await page.getByRole("button", { name: "Check claims" }).click();
+  await expect(page.getByRole("heading", { name: "Review required" })).toBeVisible();
+  await page.getByText("Run details", { exact: false }).click();
+  await expect(page.getByText(/1 PDF page\(s\) contain images/)).toBeVisible();
+  expect(posted).toHaveLength(2);
 });
