@@ -31,9 +31,17 @@ The React-independent runner accepts engine adapters and source-separated cases.
 
 The runner matches spans, checks evidence provenance, and records metrics and failures in versioned JSON. It includes cancelled and failed gold claims in the denominator and keeps each track and runtime identifiable. The lab fetches the saved static report and keeps local runs in page memory. Opening a case in Playground passes its stable ID to load the original answer and source boundaries. See [Benchmark Lab](benchmark.md).
 
+## Deep local evaluation
+
+Deep assigns statement and evidence IDs in application code. The judge returns judgments by ID. The local validator checks each judgment independently and binds exact citation ranges back to the original source. A bounded follow-up can repair missing or invalid findings without replacing valid rows. Citation checks reject some mismatches and do not independently prove entailment.
+
+The browser prepares custom PDF, TXT and Markdown references. Small inputs use full extracted text. Large inputs use browser-local keyword search with hybrid ranking where vectors are available. Custom vectors are prepared in a separate explicit action, reused for warm checks, and saved to IndexedDB only with permission. Retrieved-only results can show supported statements and still require operational review. A sparse custom PDF page also blocks full-coverage acceptance.
+
+The loopback-only Gateway route meters requests and returns available usage. Browser cloud consent and optional index persistence remain separate. Keep public inference closed until verified platform abuse and spending controls are in place.
+
 ## Later phases
 
-Benchmark retrieval before expanding it. Deep calls a server-only Jev or LLM adapter with explicit user consent.
+Measure retrieval and judgment on independently reviewed examples before broadening supported tasks.
 
 Static examples and versioned benchmark JSON in Git. Session memory first; IndexedDB only if history matters. No remote database. Hosted endpoints must remain disabled until persistent/platform rate limiting, spending limits, input caps, timeouts and privacy notices are configured. Never expose API keys. Use text-based PDFs only at first.
 
