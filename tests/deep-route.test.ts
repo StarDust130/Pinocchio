@@ -25,6 +25,10 @@ describe("Deep local availability", () => {
     localEnv();
     expect(await status()).toMatchObject({ available: true, state: "ready" });
     expect(await status("localhost:3433")).toMatchObject({
+      available: true,
+      state: "ready",
+    });
+    expect(await status("localhost:3434")).toMatchObject({
       available: false,
       state: "local-address",
     });
@@ -55,6 +59,21 @@ describe("Deep local availability", () => {
       state: "local-disabled",
     });
   });
+
+  it.each(["localhost", "127.0.0.1"])(
+    "allows same-origin requests on %s",
+    async (hostname) => {
+      localEnv();
+      const host = hostname + ":3433";
+      const origin = "http://" + host;
+      const request = new Request(origin + "/api/deep", {
+        method: "POST",
+        headers: { host, origin },
+      });
+      // Both aliases reach payload validation without making a Gateway request.
+      expect((await deepPost(request)).status).toBe(415);
+    },
+  );
 
   it("rejects a foreign origin, production and Vercel even with local settings", async () => {
     localEnv();
