@@ -20,35 +20,66 @@ async function choose(page: Page, label: string, option: string) {
   await page.getByRole("option", { name: option, exact: true }).click();
 }
 
-test("runs a Deep sample through the workspace pipeline after opt-in (mocked cloud)", async ({ page }) => {
+test("runs a Deep sample through the workspace pipeline after opt-in (mocked cloud)", async ({
+  page,
+}) => {
   let judges = 0;
   let statusChecks = 0;
   await page.route("**/api/deep", async (route) => {
     if (route.request().method() === "GET") {
       statusChecks++;
-      await route.fulfill({ json: { available: true } });
+      await route.fulfill({
+        json: {
+          available: true,
+          quota: { full: 3, sample: 6, gateway: 48, cloudflare: 112 },
+        },
+      });
+      return;
+    }
+    if (route.request().method() === "PUT") {
+      await route.fulfill({ json: { authorized: true } });
       return;
     }
     const request = route.request().postDataJSON() as DeepRequest;
     expect(request.operation).toBe("full");
-    if (request.operation !== "full") throw new Error("Expected full-reference judgment");
+    if (request.operation !== "full")
+      throw new Error("Expected full-reference judgment");
     expect(request.consent).toBe(true);
-    expect(Object.keys(request).sort()).toEqual(["answer", "consent", "operation", "sources"]);
+    expect(Object.keys(request).sort()).toEqual([
+      "answer",
+      "consent",
+      "operation",
+      "sources",
+    ]);
     judges++;
     const input = {
       answer: request.answer,
-      evidence: prepareChunks(request.sources, false).map(({ evidence }) => evidence),
+      evidence: prepareChunks(request.sources, false).map(
+        ({ evidence }) => evidence,
+      ),
       coverage: "full" as const,
     };
     const output = judgmentRequest(input).requested.map(({ id }) => ({
-      id, verdict: "uncertain", reason: "Mock judgment for testing the browser adapter.", evidenceIds: [],
+      id,
+      verdict: "uncertain",
+      reason: "Mock judgment for testing the browser adapter.",
+      evidenceIds: [],
     }));
-    await route.fulfill({ json: summarizeJudgment(input, { claims: output }, [{
-      model: "mock", providerRequests: 0, inputTokens: null, outputTokens: null, durationMs: 0, costUsd: null,
-    }]) });
+    await route.fulfill({
+      json: summarizeJudgment(input, { claims: output }, [
+        {
+          model: "mock",
+          providerRequests: 0,
+          inputTokens: null,
+          outputTokens: null,
+          durationMs: 0,
+          costUsd: null,
+        },
+      ]),
+    });
   });
   await page.goto("/benchmark");
-  await expect(page.getByText(/Saved historical measurement/u)).toBeVisible();
+  await expect(page.getByLabel("Saved historical measurement")).toBeVisible();
   await choose(page, "Dataset", "All datasets");
   await choose(page, "Engine", "🔬 Deep (local cloud)");
   await page.getByRole("button", { name: "Advanced run settings" }).click();
@@ -57,13 +88,22 @@ test("runs a Deep sample through the workspace pipeline after opt-in (mocked clo
   await page.getByRole("button", { name: "Run benchmark" }).click();
   const consent = page.getByRole("dialog", { name: "Run a Deep sample?" });
   await expect(consent).toBeVisible();
-  expect(statusChecks).toBe(0);
+  expect(statusChecks).toBe(1);
   expect(judges).toBe(0);
   await consent.getByRole("button", { name: "Agree & run" }).click();
-  await expect(page.getByRole("heading", { name: "🔬 Deep", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Deep", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Fresh local measurement")).toContainText(
+    "completed",
+  );
   const [run] = (await exported(page)).runs;
   expect(run.engine).toBe("deep");
-  expect(run.metrics.deep).toMatchObject({ checks: 1, gatewayRequests: 0, unknownCostOperations: 1 });
+  expect(run.metrics.deep).toMatchObject({
+    checks: 1,
+    gatewayRequests: 0,
+    unknownCostOperations: 1,
+  });
   expect(statusChecks).toBe(1);
   expect(judges).toBe(1);
 });
@@ -81,14 +121,17 @@ test("inspects the saved benchmark, searches gold verdicts and opens an intact m
   await expect(
     page.getByRole("heading", { name: "Who checks the checker?" }),
   ).toBeVisible();
-  await expect(page.getByText(/Saved historical measurement/)).toContainText(
+  await expect(page.getByLabel("Saved historical measurement")).toContainText(
     "72 gold claims",
   );
+  await expect(page.locator(".lab-engine")).toHaveCount(3);
+  await expect(page.getByText(/Deep · 2 errors/)).toBeVisible();
+  await page.getByLabel("Published report").selectOption("baseline");
   await page.getByRole("button", { name: "Standalone claims" }).click();
   await expect(
     page.getByText("Standalone claims go directly to verification."),
   ).toBeVisible();
-  await page.getByRole("tab", { name: /Tests/ }).click();
+  await page.getByRole("tab", { name: /Cases/ }).click();
   await page.getByRole("searchbox", { name: "Search" }).fill("Invoice dispute");
   await page
     .getByRole("region", { name: "Test explorer" })
@@ -125,10 +168,19 @@ test("cancels a real local run and exports its visibly incomplete report", async
   await expect(
     page.getByText("Incomplete report.", { exact: false }),
   ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Resume run" })).toBeVisible();
   const report = await exported(page);
   expect(report.status).toBe("cancelled");
   expect(report.runs[0].metrics.total).toBe(120);
   expect(report.runs[0].metrics.unrun).toBeGreaterThan(0);
+  await page.reload();
+  await page.getByRole("button", { name: "Resume run" }).click();
+  await expect(page.getByLabel("Fresh local measurement")).toContainText(
+    "completed",
+  );
+  const resumed = await exported(page);
+  expect(resumed.runId).toBe(report.runId);
+  expect(resumed.runs[0].metrics.unrun).toBe(0);
 });
 
 test("supports keyboard tabs and keeps the inspector in bounds across themes", async ({
@@ -140,8 +192,12 @@ test("supports keyboard tabs and keeps the inspector in bounds across themes", a
       await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
       await page.goto("/benchmark");
       await expect(
-        page.getByText(/Saved historical measurement/),
+        page.getByLabel("Saved historical measurement"),
       ).toBeVisible();
+      await page.getByRole("tab", { name: "Overview" }).click();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
       await page.screenshot({
         path: info.outputPath(`${width}-${colorScheme}.png`),
       });
@@ -155,7 +211,7 @@ test("supports keyboard tabs and keeps the inspector in bounds across themes", a
           .getByRole("table", { name: "Category accuracy" })
           .or(page.getByRole("region", { name: "Category accuracy" })),
       ).toBeVisible();
-      await page.getByRole("tab", { name: /Tests/ }).click();
+      await page.getByRole("tab", { name: /Cases/ }).click();
       await page
         .getByRole("combobox", { name: "Outcome" })
         .selectOption("missed-contradiction");
@@ -184,15 +240,15 @@ test("supports keyboard tabs and keeps the inspector in bounds across themes", a
 test("withholds original scenarios when the saved fingerprint differs", async ({
   page,
 }) => {
-  await page.route("**/benchmark-wooden-notebook-v1.json", async (route) => {
+  await page.route("**/benchmark-held-out-all.json", async (route) => {
     const response = await route.fetch();
     const report: BenchmarkReport = await response.json();
     report.dataset.fingerprint = "different";
     await route.fulfill({ response, json: report });
   });
   await page.goto("/benchmark");
-  await expect(page.getByText(/Saved historical measurement/)).toBeVisible();
-  await page.getByRole("tab", { name: /Tests/ }).click();
+  await expect(page.getByLabel("Saved historical measurement")).toBeVisible();
+  await page.getByRole("tab", { name: /Cases/ }).click();
   await expect(
     page.getByText(/when the dataset fingerprint matches/),
   ).toBeVisible();
@@ -217,7 +273,7 @@ test("runs Semantic in the browser and reuses the cached model on a second run",
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Run benchmark" }).click();
   await page.getByRole("button", { name: "Download model" }).click();
-  await expect(page.getByText(/Fresh local measurement/)).toContainText(
+  await expect(page.getByLabel("Fresh local measurement")).toContainText(
     "completed",
     { timeout: 150_000 },
   );
@@ -244,4 +300,63 @@ test("runs Semantic in the browser and reuses the cached model on a second run",
   expect(second.startedAt).not.toBe(first.startedAt);
   expect(second.status).toBe("completed");
   expect(network).toEqual([]);
+});
+
+test("browses a published Deep sample, restores filters and clears the session without cloud work", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/deep")) requests.push(request.method());
+  });
+  await page.goto("/benchmark");
+  await page.getByLabel("Published report").selectOption("sample");
+  await expect(page.getByLabel("Saved historical measurement")).toContainText(
+    "12 gold claims",
+  );
+  await expect(page.locator(".lab-engine")).toHaveCount(1);
+  await page.getByRole("button", { name: "Run benchmark" }).click();
+  await expect(page.getByLabel("Fresh local measurement")).toContainText(
+    "completed",
+  );
+  const first = await exported(page);
+  await page.getByRole("tab", { name: "Cases" }).click();
+  await page.getByRole("searchbox").fill("Invoice dispute");
+  await page.reload();
+  await expect(page.getByRole("searchbox")).toHaveValue("Invoice dispute");
+  expect((await exported(page)).runId).toBe(first.runId);
+  await page.getByRole("link", { name: "Playground", exact: true }).click();
+  await page.getByRole("link", { name: "Benchmark", exact: true }).click();
+  await expect(page.getByRole("searchbox")).toHaveValue("Invoice dispute");
+  await page.getByRole("button", { name: "Clear results" }).click();
+  await page.reload();
+  await expect(page.getByLabel("Saved historical measurement")).toContainText(
+    "72 gold claims",
+  );
+  await expect(page.getByRole("button", { name: "Clear results" })).toHaveCount(
+    0,
+  );
+  expect(requests).toEqual([]);
+});
+
+test("keeps a local report exportable if session storage is full", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("pinocchio.lab."))
+        throw new DOMException("full", "QuotaExceededError");
+      original.call(this, key, value);
+    };
+  });
+  await page.goto("/benchmark");
+  await page.getByRole("button", { name: "Run benchmark" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Session storage" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Fresh local measurement")).toContainText(
+    "completed",
+  );
+  expect((await exported(page)).status).toBe("completed");
 });
