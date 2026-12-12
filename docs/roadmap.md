@@ -92,8 +92,10 @@ Deep selects full-context judgment for small inputs and hybrid search for larger
 
 - [ ] Build a small human-reviewed dataset first (20–40 diverse cases); expand toward 100 only if labels are good. Include genuine model output and clearly labeled adversarial examples.
 - [ ] Add fresh held-out cases with long documents, more difficult extraction and genuine model answers. Freeze revised labels before scoring.
-- [ ] Extend the Phase 3.5 runner and saved report when Deep ships. Include measured token use and API cost, with the runtime identified.
-- [ ] Add uncertainty estimates and adjudicate evidence alternatives. Preserve historical JSON and keep large paid runs manual.
+- [x] Extend the runner and publish the [v1 comparison](benchmark.md#adaptive-deep-comparison-on-v1) with actual token counts, known charges and runtime. All 18 cases were attempted. Two invalid citations left the report incomplete.
+- [x] Add a separate session report, explicit resume, local quotas and seeded scenario bootstrap intervals for accuracy.
+- [ ] Finish [human review](benchmark-review.md) of the 30 v2 drafts, verify family separation and integrate the approved frozen export with the scoring path.
+- [ ] Adjudicate alternative proof sets on the reviewed labels. Preserve historical JSON and keep large paid runs manual.
 
 **Done when:** a human-reviewed suite and real measured Deep reports are reproducible and inspectable.
 
