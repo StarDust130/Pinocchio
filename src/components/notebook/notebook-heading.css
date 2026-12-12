@@ -1,0 +1,145 @@
+.notebook-hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 30px 0 27px;
+}
+.notebook-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--match);
+  text-transform: uppercase;
+  font:
+    600 12px/1.5 var(--type-mono),
+    monospace;
+  letter-spacing: 0.12em;
+}
+.notebook-hero h1 {
+  font:
+    400 clamp(48px, 5.5vw, 70px)/1.05 var(--type-serif),
+    Georgia,
+    serif;
+  letter-spacing: -0.035em;
+  margin: 8px 0 16px;
+}
+.notebook-hero em {
+  position: relative;
+  display: inline-block;
+}
+.notebook-hero em span {
+  color: var(--conflict);
+}
+.notebook-hero em svg {
+  position: absolute;
+  bottom: -8%;
+  left: -2%;
+  width: 102%;
+  height: 14%;
+  stroke: var(--conflict);
+  stroke-width: 2;
+  fill: none;
+  stroke-linecap: round;
+}
+.hero-description {
+  color: var(--muted-foreground);
+  font-size: 15px;
+  line-height: 1.6;
+}
+.mascot-stage {
+  position: relative;
+  width: min(30%, 305px);
+  flex: none;
+  aspect-ratio: 324/160;
+}
+.notebook-drawing {
+  width: 100%;
+  height: 100%;
+  color: var(--muted-foreground);
+}
+.mascot-stage > .mascot,
+.mascot-stage > .investigator {
+  position: absolute;
+  bottom: 8%;
+  left: 56%;
+  translate: -50% 0;
+  height: 86%;
+  width: 33%;
+}
+.mascot-stage .investigator .mascot,
+.mascot-stage .mascot img {
+  height: 100%;
+  width: 100%;
+  object-fit: contain;
+}
+.mascot-stage .mascot-lens {
+  right: 4%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .notebook-hero em path {
+    stroke-dasharray: 1;
+    animation: ink-write 0.7s ease-out 0.15s backwards;
+  }
+  .ink-float {
+    animation: ink-bob 3s ease-in-out 2;
+  }
+  .ink-spark {
+    animation: ink-glint 1.8s ease-in-out 3;
+  }
+}
+@keyframes ink-write {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes ink-bob {
+  50% {
+    translate: 3px -6px;
+  }
+}
+@keyframes ink-glint {
+  50% {
+    opacity: 0.46;
+  }
+}
+@media (max-width: 780px) {
+  .notebook-hero {
+    padding: 22px 0;
+  }
+  .hero-description {
+    font-size: 14px;
+  }
+  .mascot-stage {
+    width: 27%;
+  }
+}
+@media (max-width: 620px) {
+  .notebook-hero {
+    gap: 8px;
+  }
+  .notebook-hero h1 {
+    font-size: clamp(34px, 8.8vw, 48px);
+    margin: 6px 0 11px;
+  }
+  .hero-description {
+    font-size: 13px;
+  }
+  .notebook-eyebrow {
+    font-size: 11px;
+  }
+  .mascot-stage {
+    width: clamp(50px, 15vw, 86px);
+    aspect-ratio: 0.72;
+  }
+  .mascot-stage > .mascot,
+  .mascot-stage > .investigator {
+    left: 50%;
+    bottom: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .notebook-drawing {
+    display: none;
+  }
+}
