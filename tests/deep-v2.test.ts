@@ -14,6 +14,39 @@ const input: JudgeInput = { answer: challenge.answer, coverage: "retrieved", evi
 const first = { id: "s1", verdict: "supported", reason: "An invitation expires after 72 hours.", evidenceIds: ["e1"] };
 
 describe("Deep statement accountability", () => {
+  it.each([
+    ["Staff may export files.", "Staff may not export files."],
+    ["Staff may export files.", "Staff may export files only with approval."],
+    ["Staff may export files only with approval.", "Staff may export files only with a receipt."],
+    ["Staff may export files.", "Staff may export files except during an audit."],
+    ["Coastal staff may export files.", "Inland staff may export files."],
+    ["An administrator signs before a reviewer approves.", "An administrator signs after a reviewer approves."],
+  ])("rejects false supported output for %s", (answer, text) => {
+    const evidence = evidenceRange({ sourceId: "rules", text }, 0, text.length);
+    const result = summarizeJudgment({ answer, evidence: [evidence], coverage: "full" }, { claims: [first] }, []);
+    expect(result.claims[0].verdict).toBe("uncertain");
+  });
+
+  it("matches equivalent elapsed durations", () => {
+    const text = "An invitation expires after 72 hours.";
+    const evidence = evidenceRange({ sourceId: "rules", text }, 0, text.length);
+    const result = summarizeJudgment({ answer: "An invitation expires after 3 days.", evidence: [evidence], coverage: "full" }, { claims: [first] }, []);
+    expect(result.decision).toBe("accept");
+  });
+  it("judges independent children separately and rejects a contradiction with retrieved coverage", () => {
+    const answer = "Passes cost $50 and lockers cost $10.";
+    const text = "Passes cost $50. Lockers cost $20.";
+    const evidence = evidenceRange({ sourceId: "rules", text }, 0, text.length);
+    const result = summarizeJudgment({ answer, evidence: [evidence], coverage: "retrieved" }, { claims: [
+      { ...first, id: "s1.1" },
+      { ...first, id: "s1.2", verdict: "contradicted", evidenceIds: ["e2"] },
+    ] }, []);
+    expect(result.claims.map(({ text, verdict }) => [text, verdict])).toEqual([
+      ["Passes cost $50", "supported"], ["lockers cost $10.", "contradicted"],
+    ]);
+    expect(result.decision).toBe("reject");
+    expect(statements("If approved, passes cost $50 and lockers cost $10.")).toHaveLength(1);
+  });
   it("keeps the first Academy fact when the second judgment is invalid", () => {
     for (const other of [
       { ...first, id: "s2", text: "Resending makes the old link invalid", start: 5001 },
