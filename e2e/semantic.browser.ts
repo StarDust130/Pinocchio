@@ -12,7 +12,7 @@ const modelAsset = (url: URL) =>
 
 async function allowModel(page: Page) {
   await page.getByRole("button", { name: /^Semantic/ }).click();
-  await page.getByRole("button", { name: "Load local model" }).click();
+  await page.getByRole("button", { name: "Download model" }).click();
 }
 
 async function report(
@@ -34,7 +34,7 @@ test("loads grouped Semantic examples in both Notebook themes", async ({
     await page.getByRole("button", { name: "Not now" }).click();
     await page.getByRole("button", { name: /Example library/ }).click();
     const library = page.locator(".example-list");
-    await expect(library.getByRole("tab")).toHaveCount(3);
+    await expect(library.getByRole("tab")).toHaveCount(4);
     await expect(library.getByRole("button")).toHaveCount(3);
     await library.getByRole("tab", { name: /Assure/ }).click();
     const box = await library.boundingBox();
@@ -110,9 +110,10 @@ test("cancels loading on a mode change, retries after setup failure and offers Q
   await allowModel(page);
   await expect(error).toContainText("could not start");
   await page.getByRole("button", { name: "Retry model setup" }).click();
-  await page.getByRole("button", { name: "Load local model" }).click();
+  await page.getByRole("button", { name: "Download model" }).click();
   await expect(error).toContainText("could not start");
-  await page.getByRole("button", { name: "Run Quick instead" }).click();
+  await page.getByRole("button", { name: "Switch to Quick" }).click();
+  await page.getByRole("button", { name: "Check claims" }).click();
   expect((await report(page)).mode).toBe("quick");
 });
 
@@ -319,8 +320,9 @@ test("runs the pinned model in the production worker and reopens its cache", asy
     page.locator(".workspace-error").getByRole("alert"),
   ).toContainText("could not finish");
   await expect(page.getByRole("button", { name: "Download JSON" })).toHaveCount(
-    0,
+    1,
   );
-  await page.getByRole("button", { name: "Run Quick instead" }).click();
+  await page.getByRole("button", { name: "Switch to Quick" }).click();
+  await page.getByRole("button", { name: "Check claims" }).click();
   expect((await report(page)).mode).toBe("quick");
 });
