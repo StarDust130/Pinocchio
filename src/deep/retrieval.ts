@@ -1,5 +1,5 @@
 import type { Evidence, SourceText } from "../engine/types.ts";
-import { clauses, passages } from "../engine/text.ts";
+import { passages } from "../engine/text.ts";
 import { byteLength, DEEP_LIMITS, EMBEDDING_DIMENSIONS, evidenceRange, validEvidence } from "./contracts.ts";
 
 export type Chunk = {
@@ -12,19 +12,35 @@ export type PreparedIndex = { chunks: Chunk[]; vectors?: Float32Array };
 
 const word = /[\p{L}\p{N}]+(?:[.-][\p{N}]+)*/gu;
 const stop = new Set(["a", "an", "the", "of", "and", "or", "is", "are", "to", "by", "for", "in", "on", "it", "as", "at", "be"]);
+const dotLeader = /(?:\.\s*){4,}/u;
+const counterTerms = new Set([
+  "except", "exception", "excludes", "exempt", "unless", "override", "supersedes", "revised",
+  "prohibited", "forbidden", "only", "before", "after", "never", "not", "without",
+]);
 function words(text: string) {
   return (text.toLowerCase().match(word) ?? []).filter((term) => !stop.has(term));
 }
 function headingOf(text: string) {
   const line = text.trim();
-  return line.length <= 100 && /^(?:#{1,6}\s|\d+(?:\.\d+)*[.)]?\s+[A-Z]|[A-Z\d &/-]{5,}$)/u.test(line)
+  return line.length <= 100 && !dotLeader.test(line) &&
+    /^(?:#{1,6}\s|(?:chapter\s+\d+|\d+(?:\.\d+)*[.)]?)\s+\p{Lu}|[A-Z][A-Z\d &/-]{4,}$)/u.test(line)
     ? line : "";
 }
 
-function units(text: string, cap: number): { start: number; end: number }[] {
+function units(text: string, cap: number, structure = false): { start: number; end: number }[] {
   const ranges: { start: number; end: number }[] = [];
-  const breaks = [...text.matchAll(/\n\s*\n|\n(?=\s*(?:#{1,6}\s|[-*•]\s|\d+[.)]\s))|\n(?=[A-Z][A-Z &-]{4,}\n)/gu)]
-    .map((match) => match.index + match[0].length);
+  const breaks: number[] = [];
+  if (structure) {
+    let offset = 0;
+    let previous = "";
+    for (const line of text.split("\n")) {
+      const trimmed = line.trim();
+      if (offset && (!previous || headingOf(line) || /^[-*•]\s/u.test(trimmed) ||
+          trimmed.startsWith("|") !== previous.startsWith("|"))) breaks.push(offset);
+      previous = trimmed;
+      offset += line.length + 1;
+    }
+  }
   let start = 0;
   for (const end of [...new Set([...breaks, text.length])]) {
     if (end <= start) continue;
@@ -33,7 +49,10 @@ function units(text: string, cap: number): { start: number; end: number }[] {
       ranges.push({ start, end });
     } else {
       let offset = start;
-      const edges = passages(section).map((span) => start + span.end);
+      // Physical PDF lines can wrap in the middle of a sentence. The search
+      // representation may join wraps, while these same-length replacements
+      // keep offsets in the immutable source.
+      const edges = passages(section.replace(/[\r\n]/gu, " ")).map((span) => start + span.end);
       for (const edge of [...new Set([...edges, end])]) {
         if (edge <= offset) continue;
         let cursor = offset;
@@ -65,9 +84,16 @@ export function chunkTerms(evidence: Evidence, heading: string): Chunk {
 }
 
 export function embeddingText({ evidence, heading }: Pick<Chunk, "evidence" | "heading">) {
-  return heading && !evidence.quote.includes(heading) && byteLength(heading + "\n" + evidence.quote) <= DEEP_LIMITS.chunkBytes
-    ? heading + "\n" + evidence.quote
-    : evidence.quote;
+  const lines = evidence.quote.split("\n").filter((line) => !dotLeader.test(line));
+  const searchable = lines.join("\n").trim() || evidence.quote;
+  return heading && !evidence.quote.includes(heading) && byteLength(heading + "\n" + searchable) <= DEEP_LIMITS.chunkBytes
+    ? heading + "\n" + searchable
+    : searchable;
+}
+
+/** Canonical ordered input: vector n must correspond to exactly this chunk n. */
+export function indexInput(chunks: readonly Chunk[]) {
+  return JSON.stringify(chunks.map((chunk) => [chunk.evidence.passageId, chunk.heading, embeddingText(chunk)]));
 }
 
 export function prepareChunks(sources: readonly SourceText[], overlap = true): Chunk[] {
@@ -78,17 +104,26 @@ export function prepareChunks(sources: readonly SourceText[], overlap = true): C
   for (const source of sources) {
     if (previousId !== source.sourceId) heading = "";
     previousId = source.sourceId;
-    const blocks = units(source.text, cap);
+    const blocks = units(source.text, cap, overlap);
     let index = 0;
     while (index < blocks.length) {
       const start = blocks[index].start;
       let next = index + 1;
-      const firstHeading = headingOf(source.text.slice(start, blocks[index].end).split("\n", 1)[0]);
+      const firstBlock = source.text.slice(start, blocks[index].end);
+      const firstHeading = headingOf(firstBlock.split("\n", 1)[0]);
       if (firstHeading) heading = firstHeading;
       while (next < blocks.length) {
         const nextText = source.text.slice(blocks[next].start, blocks[next].end);
-        if (headingOf(nextText.split("\n", 1)[0]) ||
-          byteLength(source.text.slice(start, blocks[next].end)) > cap) break;
+        const nextHeading = headingOf(nextText.split("\n", 1)[0]);
+        if (byteLength(source.text.slice(start, blocks[next].end)) > cap) break;
+        if (overlap && nextHeading) {
+          // A section label immediately followed by its numbered subsection
+          // belongs with that subsection, rather than forming an empty chunk.
+          const prefix = firstHeading.match(/^\d+(?:\.\d+)*(?=\s)/u)?.[0];
+          if (next !== index + 1 || firstBlock.trim() !== firstHeading || !prefix ||
+              !nextHeading.startsWith(prefix + ".")) break;
+          heading = nextHeading;
+        }
         next++;
       }
       const end = blocks[next - 1].end;
@@ -105,14 +140,44 @@ export function prepareChunks(sources: readonly SourceText[], overlap = true): C
 }
 
 export function isPreparedIndex(index: PreparedIndex, sources: readonly SourceText[]) {
-  return index.chunks.length > 0 && index.chunks.length <= DEEP_LIMITS.chunks &&
-    index.chunks.every(({ evidence }) => validEvidence(sources, evidence)) &&
-    (!index.vectors || (index.vectors.length === index.chunks.length * EMBEDDING_DIMENSIONS &&
-      index.vectors.every(Number.isFinite)));
+  if (!Array.isArray(index?.chunks) || index.chunks.length === 0 || index.chunks.length > DEEP_LIMITS.chunks) return false;
+  const address = ({ sourceId, page }: Pick<SourceText, "sourceId" | "page">) => JSON.stringify([sourceId, page ?? null]);
+  const positions = new Map(sources.map((source, position) => [address(source), position]));
+  const seen = new Set<string>();
+  const covered = new Map<number, number>();
+  let previousPosition = -1;
+  let previousStart = -1;
+  for (const chunk of index.chunks) {
+    const { evidence, heading, terms, length } = chunk ?? {};
+    if (!evidence || !Number.isInteger(evidence.start) || !Number.isInteger(evidence.end) ||
+        !validEvidence(sources, evidence) || !evidence.quote.trim() || byteLength(evidence.quote) > DEEP_LIMITS.chunkBytes ||
+        seen.has(evidence.passageId) || typeof heading !== "string" || heading.length > 100 || !(terms instanceof Map)) return false;
+    const position = positions.get(address(evidence));
+    if (position === undefined || position < previousPosition || (position === previousPosition && evidence.start <= previousStart)) return false;
+    const end = covered.get(position) ?? 0;
+    if (evidence.start > end && sources[position].text.slice(end, evidence.start).trim()) return false;
+    const expected = chunkTerms(evidence, heading);
+    if (length !== expected.length || terms.size !== expected.terms.size ||
+        [...expected.terms].some(([term, count]) => terms.get(term) !== count)) return false;
+    covered.set(position, Math.max(end, evidence.end));
+    seen.add(evidence.passageId);
+    previousPosition = position;
+    previousStart = evidence.start;
+  }
+  if (sources.some(({ text }, i) => text.slice(covered.get(i) ?? 0).trim())) return false;
+  const vectors = index.vectors;
+  if (vectors === undefined) return true;
+  if (!(vectors instanceof Float32Array) || vectors.length !== index.chunks.length * EMBEDDING_DIMENSIONS) return false;
+  for (let i = 0; i < vectors.length; i += EMBEDDING_DIMENSIONS) {
+    let squareNorm = 0;
+    for (let j = i; j < i + EMBEDDING_DIMENSIONS; j++) squareNorm += vectors[j] ** 2;
+    if (!Number.isFinite(squareNorm) || Math.abs(squareNorm - 1) > 0.001) return false;
+  }
+  return true;
 }
 
 export function provisionalQueries(answer: string) {
-  const parts = passages(answer).flatMap((span) => clauses(span)).map(({ text }) => text).filter(Boolean);
+  const parts = passages(answer).map(({ text }) => text).filter(Boolean);
   const groups: string[] = [];
   for (const part of parts) {
     const last = groups.at(-1);
@@ -157,65 +222,102 @@ export function rankEvidence(indexes: PreparedIndex[], queries: string[], vector
     for (const term of terms.keys()) frequencies.set(term, (frequencies.get(term) ?? 0) + 1);
   }
   const average = entries.reduce((sum, { length }) => sum + length, 0) / (entries.length || 1) || 1;
-  const depth = expanded ? 18 : 10;
-  const lists = queries.map((query, q) => {
+  const rankings = queries.map((query, q) => {
     const queryTerms = [...new Set(words(query))];
     const lexical: [number, number][] = [];
     const semantic: [number, number][] = [];
+    const exceptions: [number, number][] = [];
+    const lexicalOnly: [number, number][] = [];
     const queryVector = vectors?.subarray(q * EMBEDDING_DIMENSIONS, (q + 1) * EMBEDDING_DIMENSIONS);
     for (const [i, { terms, length, vector }] of entries.entries()) {
       let score = 0;
+      let topicMatches = 0;
       for (const term of queryTerms) {
         const tf = terms.get(term) ?? 0;
         if (!tf) continue;
+        if (!counterTerms.has(term)) topicMatches++;
         const df = frequencies.get(term) ?? 0;
         const idf = Math.log(1 + (entries.length - df + 0.5) / (df + 0.5));
         score += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * length / average));
       }
-      if (score > 0) lexical.push([i, score]);
+      if (score > 0) {
+        lexical.push([i, score]);
+        if (queryVector && !vector) lexicalOnly.push([i, score]);
+        if (topicMatches >= Math.min(2, queryTerms.length) &&
+            [...counterTerms].some((term) => terms.has(term) && !queryTerms.includes(term))) {
+          exceptions.push([i, score]);
+        }
+      }
       if (vector && queryVector) {
         let cosine = 0;
         for (let d = 0; d < vector.length; d++) cosine += vector[d] * queryVector[d];
-        semantic.push([i, cosine]);
+        if (cosine > 0) semantic.push([i, cosine]);
       }
     }
-    const fused = new Map<number, number>();
-    for (const rankings of [lexical, semantic]) {
-      rankings.sort((a, b) => b[1] - a[1]).slice(0, depth).forEach(([i], rank) => {
-        fused.set(i, (fused.get(i) ?? 0) + 1 / (60 + rank));
-      });
-    }
-    return [...fused].sort((a, b) => b[1] - a[1]).slice(0, depth).map(([i]) => i);
+    for (const ranking of [lexical, semantic, exceptions, lexicalOnly]) ranking.sort((a, b) => b[1] - a[1]);
+    return { lexical, semantic, exceptions, lexicalOnly };
   });
 
-  const selected = new Map<string, Evidence>();
-  const budget = expanded ? DEEP_LIMITS.evidenceBytes : Math.floor(DEEP_LIMITS.evidenceBytes * 0.64);
+  const selected = new Set<number>();
+  const seen = new Map<string, Evidence>();
+  const seenText = new Set<string>();
+  // Allow one primary chunk per query before spending the shared budget on
+  // neighbors and exceptions. Large claim lists leave less room for expansion.
+  let budget = Math.max(Math.floor(DEEP_LIMITS.evidenceBytes * 0.64),
+    Math.min(DEEP_LIMITS.evidenceBytes, queries.length * (DEEP_LIMITS.chunkBytes - 120)));
   let bytes = 0;
   function add(index: number, sourceId?: string) {
     const evidence = entries[index]?.evidence;
     if (!evidence || (sourceId && evidence.sourceId !== sourceId) ||
-      selected.has(evidence.passageId) || selected.size >= 64 ||
-      selected.values().some((item) => item.sourceId === evidence.sourceId &&
+      seen.has(evidence.passageId) || seen.size >= 64 ||
+      seen.values().some((item) => item.sourceId === evidence.sourceId &&
         item.page === evidence.page && item.start <= evidence.start && item.end >= evidence.end)) return;
+    const textKey = JSON.stringify([evidence.sourceId, evidence.quote.replace(/\s+/gu, " ").trim()]);
+    if (seenText.has(textKey)) return;
     const size = byteLength(evidence.quote);
     if (bytes + size > budget) return;
-    selected.set(evidence.passageId, evidence);
+    selected.add(index);
+    seen.set(evidence.passageId, evidence);
+    seenText.add(textKey);
     bytes += size;
   }
-  for (let rank = 0; rank < depth; rank++) {
-    for (const list of lists) {
-      const index = list[rank];
-      if (index !== undefined) add(index);
+  function select(depth: number, exceptionRank: number) {
+    const lists = rankings.map(({ lexical, semantic }) => {
+      const fused = new Map<number, number>();
+      for (const ranking of [lexical, semantic]) {
+        ranking.slice(0, depth).forEach(([i], rank) => {
+          fused.set(i, (fused.get(i) ?? 0) + 1 / (60 + rank));
+        });
+      }
+      return [...fused].sort((a, b) => b[1] - a[1]).slice(0, depth).map(([i]) => i);
+    });
+    function addNeighbors(index: number) {
+      if (!selected.has(index)) return;
+      const { sourceId } = entries[index].evidence;
+      add(index - 1, sourceId);
+      add(index + 1, sourceId);
     }
-    if (rank === (expanded ? 2 : 0)) {
+    for (let rank = 0; rank < depth; rank++) {
       for (const list of lists) {
-        for (const index of list.slice(0, rank + 1)) {
-          const { sourceId } = entries[index].evidence;
-          add(index - 1, sourceId);
-          add(index + 1, sourceId);
+        const index = list[rank];
+        if (index !== undefined) add(index);
+      }
+      if (rank === 0) {
+        for (const { exceptions, lexicalOnly } of rankings) {
+          const counter = exceptions[exceptionRank]?.[0];
+          const lexical = lexicalOnly[0]?.[0];
+          if (counter !== undefined) add(counter);
+          if (lexical !== undefined) add(lexical);
         }
       }
+      // Give every query a chance at primary proof before adding neighbors.
+      if (rank === 1) for (const list of lists) for (const index of list.slice(0, 1)) addNeighbors(index);
     }
   }
-  return [...selected.values()];
+  select(10, 0);
+  if (expanded) {
+    budget = DEEP_LIMITS.evidenceBytes;
+    select(18, 1);
+  }
+  return [...seen.values()];
 }
