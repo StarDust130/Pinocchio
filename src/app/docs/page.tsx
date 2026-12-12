@@ -1,0 +1,177 @@
+import Link from "next/link";
+
+const modes = [
+  {
+    id: "quick",
+    name: "Quick",
+    icon: "⚡",
+    status: "Available",
+    intro: "Checks whether claims match the reference using local rules.",
+    steps: [
+      "Split the answer into claims",
+      "Check the reference",
+      "Show verdicts and quotes",
+    ],
+    use: "Check clear policy statements, quantities, and direct contradictions.",
+    limit: "Rewording and hidden exceptions can leave a claim marked Not sure.",
+    privacy:
+      "Runs in your browser. Your text stays on your device and there’s no per-check charge.",
+    source: "Returns are allowed within 30 days.",
+    answer: "Returns are allowed within 60 days.",
+    output: "Doesn’t match. Quick quotes the 30-day limit.",
+  },
+  {
+    id: "semantic",
+    name: "Semantic",
+    icon: "🧠",
+    status: "Upcoming",
+    intro:
+      "Designed to check whether a differently worded claim means the same thing as the source.",
+    steps: [
+      "Find relevant passages",
+      "Compare their meaning",
+      "Return a verdict or ask for review",
+    ],
+    use: "Check an answer that paraphrases the source.",
+    limit:
+      "A local model can miss a negation, a condition, or context outside the passages it sees.",
+    privacy:
+      "The plan uses a local model. Its first download needs internet and storage. Checks are planned to run on your device without a paid API call.",
+    source: "Pets must stay on a leash.",
+    answer: "Visitors must keep their pets leashed.",
+    output:
+      "Example of the intended result: Matches, with the leash rule as evidence.",
+  },
+  {
+    id: "deep",
+    name: "Deep",
+    icon: "🔬",
+    status: "Upcoming",
+    intro:
+      "Designed to investigate harder claims where several passages may matter.",
+    steps: [
+      "Check the claim locally",
+      "Send relevant text with consent",
+      "Check the returned quotes",
+    ],
+    use: "Review a claim that depends on an exception or detail from another section.",
+    limit:
+      "Missing passages or a mistaken model judgment can still leave the claim unresolved.",
+    privacy:
+      "The planned hosted check would send the claim and selected passages to a provider with your consent. Hosted calls may cost money, and pricing is undecided.",
+    source: "Weekend parking is free. Event-day parking costs $10.",
+    answer: "Parking is free every weekend, even on event days.",
+    output:
+      "Example of the intended result: Doesn’t match, with the event-day exception as evidence.",
+  },
+] as const;
+
+export default function Docs() {
+  return (
+    <main id="main" className="notebook-main docs-page">
+      <p className="kicker">Pinocchio / Docs</p>
+      <h1>Reading the evidence.</h1>
+      <p>
+        Quick checks the claims in an AI answer against the reference material
+        you provide. Your sources and answer stay in your browser.
+      </p>
+      <section id="modes" className="mode-docs" aria-labelledby="modes-title">
+        <h2 id="modes-title">How it works</h2>
+        <nav aria-label="Jump to an evaluation mode">
+          {modes.map(({ id, name, icon }) => (
+            <a key={id} href={`#${id}`}>
+              <span aria-hidden="true">{icon}</span> {name}
+            </a>
+          ))}
+        </nav>
+        {modes.map((mode) => (
+          <section
+            key={mode.id}
+            id={mode.id}
+            className="mode-doc"
+            aria-labelledby={`${mode.id}-title`}
+          >
+            <header>
+              <h3 id={`${mode.id}-title`}>
+                <span aria-hidden="true">{mode.icon}</span> {mode.name}
+              </h3>
+              <span
+                className="mode-status"
+                data-available={mode.id === "quick"}
+              >
+                {mode.status}
+              </span>
+            </header>
+            <p>{mode.intro}</p>
+            <ol className="mode-flow" aria-label={`${mode.name} workflow`}>
+              {mode.steps.map((step, index) => (
+                <li key={step}>
+                  {index > 0 && <span aria-hidden="true">→</span>}
+                  {step}
+                </li>
+              ))}
+            </ol>
+            <dl>
+              <dt>When to use it</dt>
+              <dd>{mode.use}</dd>
+              <dt>Where it fails</dt>
+              <dd>{mode.limit}</dd>
+              <dt>Privacy and cost</dt>
+              <dd>{mode.privacy}</dd>
+            </dl>
+            <figure className="mode-example">
+              <figcaption>
+                {mode.id === "quick"
+                  ? "Verified Quick example"
+                  : "Illustrative example · upcoming"}
+              </figcaption>
+              <dl>
+                <dt>Reference</dt>
+                <dd>{mode.source}</dd>
+                <dt>AI answer</dt>
+                <dd>{mode.answer}</dd>
+                <dt>Result</dt>
+                <dd>{mode.output}</dd>
+              </dl>
+            </figure>
+          </section>
+        ))}
+      </section>
+      <h2>Bring your sources</h2>
+      <p>
+        Paste text or add up to five UTF-8 TXT or text-based PDF files. Each
+        file can be up to 10 MB. The workspace accepts up to 50 PDF pages and
+        50,000 source characters together, plus a 5,000-character answer. PDF
+        previews show extracted text and its page number. Scanned and partially
+        scanned PDFs require a text copy.
+      </p>
+      <h2>Read each verdict</h2>
+      <dl>
+        <dt>Matches</dt>
+        <dd>Quick found source evidence supporting the claim.</dd>
+        <dt>Doesn’t match</dt>
+        <dd>Quick found evidence that conflicts with the claim.</dd>
+        <dt>No proof found</dt>
+        <dd>The provided text lacks support within Quick’s rules.</dd>
+        <dt>Not sure</dt>
+        <dd>
+          Quick could not resolve the claim. Check its context and evidence.
+        </dd>
+      </dl>
+      <p>
+        The verified match percentage counts supported claims out of all claims
+        Quick extracted. At 0%, Quick verified zero matches. Answers without
+        factual claims show N/A.
+      </p>
+      <h2>Inspect and export</h2>
+      <p>
+        Select a highlighted claim to inspect its reason, source, and exact
+        passage. Download JSON to keep the report and its source addresses.
+        Workspace content stays in memory for the current page.
+      </p>
+      <Link className="primary-button" href="/">
+        Open the playground
+      </Link>
+    </main>
+  );
+}
