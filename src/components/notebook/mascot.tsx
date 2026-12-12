@@ -1,5 +1,5 @@
 import type { EvaluationResult } from "@/engine";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 const restingNose = 0.34;
 
@@ -81,5 +81,39 @@ export function Mascot({
         alt=""
       />
     </picture>
+  );
+}
+
+export function Investigator({ children }: { children: ReactNode }) {
+  return (
+    <div className="investigator">
+      {children}
+      <svg className="mascot-lens" viewBox="0 0 44 52" aria-hidden="true">
+        <path
+          d="m26 28 13 15a4 4 0 0 1-6 5L21 32"
+          fill="#99653f"
+          stroke="#38291f"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        />
+        <circle
+          cx="18"
+          cy="18"
+          r="14"
+          fill="#e8e8cb"
+          fillOpacity=".85"
+          stroke="#38291f"
+          strokeWidth="3"
+        />
+        <path
+          d="M10 17a9 9 0 0 1 9-8"
+          fill="none"
+          stroke="#fff"
+          strokeOpacity=".85"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+      </svg>
+    </div>
   );
 }
