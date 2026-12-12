@@ -1,4 +1,5 @@
 import { INPUT_LIMITS, type SourceText } from "../engine/index.ts";
+import { DEEP_LIMITS } from "../deep/contracts.ts";
 
 export const DOCUMENT_LIMITS = { files: 5, bytes: 10 * 1024 ** 2, pages: 50 };
 
@@ -7,9 +8,17 @@ export interface ReferenceDocument {
   name: string;
   kind: "text" | "pdf";
   pages: { number?: number; text: string }[];
+  fingerprint?: string;
+  pdf?: File | string;
+  size?: number;
 }
 
-export type ImportProgress = { name: string; page?: number; pages?: number };
+export type ImportProgress = {
+  name: string;
+  page?: number;
+  pages?: number;
+  stage?: string;
+};
 
 export function referenceSources(
   text: string,
@@ -40,14 +49,18 @@ export async function importDocuments(
   notes: string,
   signal: AbortSignal,
   progress: (value: ImportProgress) => void,
+  deep = false,
+  reusable: readonly ReferenceDocument[] = [],
 ): Promise<ReferenceDocument[]> {
   if (files.length + existing.length > DOCUMENT_LIMITS.files) {
     throw new Error(`Add up to ${DOCUMENT_LIMITS.files} source files.`);
   }
+  const referenceLimit = deep ? DEEP_LIMITS.characters : INPUT_LIMITS.reference;
+  const pageLimit = deep ? DEEP_LIMITS.combinedPages : DOCUMENT_LIMITS.pages;
   let remaining =
-    INPUT_LIMITS.reference - textLength(referenceSources(notes, existing));
+    referenceLimit - textLength(referenceSources(notes, existing));
   let remainingPages =
-    DOCUMENT_LIMITS.pages -
+    pageLimit -
     existing.reduce(
       (count, document) =>
         count + (document.kind === "pdf" ? document.pages.length : 0),
@@ -59,18 +72,59 @@ export async function importDocuments(
     if (file.size === 0) throw new Error(`${file.name} is empty.`);
     if (file.size > DOCUMENT_LIMITS.bytes)
       throw new Error(`${file.name} exceeds 10 MB.`);
-    const kind = file.name.toLowerCase().endsWith(".txt")
-      ? "text"
-      : file.name.toLowerCase().endsWith(".pdf")
-        ? "pdf"
-        : undefined;
-    if (!kind) throw new Error(`${file.name} must be a TXT or PDF file.`);
+    const kind =
+      /\.txt$/iu.test(file.name) ||
+      (deep && /\.(?:md|markdown)$/iu.test(file.name))
+        ? "text"
+        : file.name.toLowerCase().endsWith(".pdf")
+          ? "pdf"
+          : undefined;
+    if (!kind)
+      throw new Error(
+        `${file.name} must be a ${deep ? "TXT, Markdown or PDF" : "TXT or PDF"} file.`,
+      );
 
     progress({ name: file.name });
     const bytes = await file.arrayBuffer();
     signal.throwIfAborted();
+    if (
+      deep &&
+      kind === "text" &&
+      bytes.byteLength > DEEP_LIMITS.characters * 4
+    )
+      throw new Error(`${file.name} exceeds Deep’s extracted text limit.`);
+    const fingerprint = globalThis.crypto.subtle
+      ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+          .map((byte) => byte.toString(16).padStart(2, "0"))
+          .join("")
+      : undefined;
+    signal.throwIfAborted();
+    if (
+      deep &&
+      fingerprint &&
+      [...existing, ...documents].some(
+        (item) => item.fingerprint === fingerprint,
+      )
+    )
+      throw new Error(`${file.name} is already in the notebook.`);
+    const shared = fingerprint
+      ? reusable.find(
+          (item) =>
+            item.fingerprint === fingerprint &&
+            item.kind === kind &&
+            item.size === file.size,
+        )
+      : undefined;
     let pages: ReferenceDocument["pages"];
-    if (kind === "pdf") {
+    if (shared) {
+      pages = shared.pages;
+      if (kind === "pdf" && pages.length > remainingPages)
+        throw new Error(`Combined PDFs exceed the ${pageLimit}-page limit.`);
+      if (kind === "pdf" && deep && pages.length > DEEP_LIMITS.pdfPages)
+        throw new Error(
+          `Page count exceeds the ${DEEP_LIMITS.pdfPages}-page limit per PDF.`,
+        );
+    } else if (kind === "pdf") {
       const { readPdf } = await import("./read-pdf");
       signal.throwIfAborted();
       pages = await readPdf(
@@ -79,8 +133,10 @@ export async function importDocuments(
         remainingPages,
         signal,
         (page, pages) => progress({ name: file.name, page, pages }),
+        deep
+          ? { referenceLimit, pageLimit, filePageLimit: DEEP_LIMITS.pdfPages }
+          : undefined,
       );
-      remainingPages -= pages.length;
     } else {
       let text: string;
       try {
@@ -95,16 +151,32 @@ export async function importDocuments(
       pages = [{ text }];
     }
     signal.throwIfAborted();
+    if (kind === "pdf") remainingPages -= pages.length;
     remaining -= pages.reduce((length, page) => length + page.text.length, 0);
     if (remaining < 0)
       throw new Error(
-        "Combined source text exceeds 50,000 characters. Remove or shorten a source.",
+        `Combined source text exceeds ${referenceLimit.toLocaleString("en-US")} characters. Remove or shorten a source.`,
+      );
+    if (
+      deep &&
+      [...existing, ...documents].some(
+        (item) =>
+          item.kind === kind &&
+          item.pages.length === pages.length &&
+          item.pages.every((page, index) => page.text === pages[index].text),
+      )
+    )
+      throw new Error(
+        `${file.name} duplicates a source already in the notebook.`,
       );
     documents.push({
       id: globalThis.crypto.randomUUID(),
       name: file.name,
       kind,
       pages,
+      fingerprint,
+      size: file.size,
+      pdf: kind === "pdf" ? (shared?.pdf ?? file) : undefined,
     });
   }
   return documents;
