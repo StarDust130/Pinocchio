@@ -8,7 +8,7 @@ Built for the SafeAI **Grounded or not** take-home. The goal is a small, trustwo
 
 ## 🚦 Current status
 
-Phase 2 delivers the Wooden Notebook playground with local TXT and text-based PDF imports, highlighted source evidence, and JSON reports. Quick checks claims with deterministic rules in both the playground and the text-file CLI. See [known limitations](docs/limitations.md) for what Quick can verify.
+The Wooden Notebook playground supports local TXT and text-based PDF imports, highlighted evidence, and JSON reports. Quick uses deterministic rules in the browser and text-file CLI. Semantic adds an optional model for differently worded claims in the playground. See [known limitations](docs/limitations.md).
 
 ## 🚀 Run locally
 
@@ -54,10 +54,10 @@ Reference + AI answer
 
 The CLI and playground use the same framework-independent TypeScript evaluator.
 
-| Mode | Plan |
+| Mode | Availability |
 | --- | --- |
 | ⚡ Quick | Local rules; no model or API key. |
-| 🧠 Semantic | Rules + optional quantized local NLI model. |
+| 🧠 Semantic | Local rules and an opt-in NLI model in the browser. First setup needs about 123 MB for model and runtime. |
 | 🔬 Deep | Rules + hosted Jev decision model, with selective LLM escalation. |
 
 Groundedness is the fraction of extracted factual claims that are supported. The detailed verdicts show what is contradicted, unsupported, or uncertain even when the fraction is high. An answer with zero extracted factual claims has a score of N/A.
