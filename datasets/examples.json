@@ -8,6 +8,14 @@
     ]
   },
   {
+    "id": "contradicted",
+    "reference": "Returns are allowed within 30 days.",
+    "answer": "Returns are not allowed within 30 days.",
+    "expected": [
+      "contradicted"
+    ]
+  },
+  {
     "id": "unsupported",
     "reference": "Returns are allowed within 30 days.",
     "answer": "Customers receive free replacements.",
