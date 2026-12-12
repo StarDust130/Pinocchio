@@ -34,9 +34,13 @@ const quantity =
 
 function scopeTerms(text: string) {
   const marker = restriction.exec(text) ?? permission.exec(text);
-  if (marker && /^during$/iu.test(marker[0]))
-    return anchors(text.slice(marker.index + marker[0].length));
-  return marker ? anchors(text.slice(marker.index)) : [];
+  if (!marker) return [];
+  // A purpose clause after a time anchor is not part of that anchor.
+  if (/^(?:after|before|during|until|when)$/iu.test(marker[0]))
+    return anchors(
+      text.slice(marker.index + marker[0].length).split(/\s+to\s+/iu)[0],
+    );
+  return anchors(text.slice(marker.index));
 }
 
 function subject(text: string) {
@@ -61,7 +65,9 @@ function comparableQuantities(claim: string, premise: string) {
       return null;
     const start = parts[0].index ?? 0;
     if (
-      !/^\s+$/u.test(text.slice(start + parts[0][0].length, parts[1].index)) ||
+      !/^(?:\s+|[-‑])$/u.test(
+        text.slice(start + parts[0][0].length, parts[1].index),
+      ) ||
       /[+−-]$/u.test(text.slice(0, start))
     )
       return null;
@@ -75,31 +81,65 @@ function uniqueEvidence(evidence: Evidence[]) {
   return [...new Map(evidence.map((item) => [item.passageId, item])).values()];
 }
 
-const stateTerms = new Set([
-  "clear",
-  "unobstruct",
-  "obstruct",
-  "block",
-  "show",
-  "indicate",
-  "open",
-  "clos",
-  "close",
-  "work",
-  "operational",
-]);
 function anchors(text: string) {
   return [
     ...new Set(
-      [...terms(text)].map((term) => {
-        if (/^stair(?:well|way|case)?$/u.test(term)) return "stair";
-        if (term === "entrance") return "door";
-        if (/^test(?:ing)?$/u.test(term)) return "test";
-        if (term === "inspection") return "inspect";
-        return term;
-      }),
+      [...terms(text)].map((term) => term.replace(/(ct|at)ion$/u, "$1")),
     ),
-  ].filter((term) => !stateTerms.has(term));
+  ];
+}
+
+function differentSubject(a: string | undefined, b: string | undefined) {
+  if (!a || !b || a === b) return false;
+  if (direction.test(a) && direction.test(b) && !differentLocation(a, b))
+    return false;
+  const first = a.split(" ");
+  const second = b.split(" ");
+  // Distinct modifiers on the same object are not interchangeable.
+  return (
+    first.length > 1 &&
+    second.length > 1 &&
+    first.at(-1) === second.at(-1) &&
+    !first.every((word) => second.includes(word)) &&
+    !second.every((word) => first.includes(word))
+  );
+}
+
+function orderedEvents(text: string) {
+  const [start, marker, end] = text.split(/\s+(before|after)\s+/iu);
+  if (!end) return;
+  return {
+    marker: marker.toLowerCase(),
+    start: anchors(start),
+    end: anchors(end),
+  };
+}
+
+function possibleReversal(claim: string, premise: string) {
+  const a = orderedEvents(claim);
+  const b = orderedEvents(premise);
+  if (!a || !b) return false;
+  const crosses =
+    a.start.some((term) => b.end.includes(term)) &&
+    a.end.some((term) => b.start.includes(term));
+  const parallels =
+    a.start.some((term) => b.start.includes(term)) &&
+    a.end.some((term) => b.end.includes(term));
+  return a.marker === b.marker ? crosses && !parallels : parallels && !crosses;
+}
+
+function swappedParticipants(claim: string, premise: string) {
+  const action = /^(the [\p{L}-]+)\s+(\p{L}+)\s+(the [\p{L}-]+)[.!]?$/iu;
+  const a = action.exec(claim.toLowerCase());
+  const b = action.exec(premise.toLowerCase());
+  return (
+    a !== null &&
+    b !== null &&
+    a[1] !== a[3] &&
+    a[1] === b[3] &&
+    a[2] === b[2] &&
+    a[3] === b[1]
+  );
 }
 
 const plannedEvent =
@@ -212,8 +252,9 @@ export async function evaluateSemantic(
           evidence: [required[0].evidence],
         };
     }
-    const claimTerms = anchors(claim.text);
-    const claimSubject = subject(claim.text);
+    const hypothesis = claim.hypothesis ?? claim.text;
+    const claimTerms = anchors(hypothesis);
+    const claimSubject = subject(hypothesis);
     const subjectTerms = new Set(claimSubject ? anchors(claimSubject) : []);
     const ranked = ordered
       .filter((passage) => !differentLocation(claim.text, passage.body))
@@ -230,11 +271,7 @@ export async function evaluateSemantic(
       );
     const related = ranked.filter(({ overlap }) => overlap > 0);
     const best = related[0]?.overlap ?? 0;
-    const candidates = best
-      ? related.filter(({ overlap }) => overlap >= Math.min(best, 2))
-      : ordered.length === 1
-        ? ranked
-        : [];
+    const candidates = ranked.length <= maxCandidates ? ranked : related;
     const relevantSources = new Set(
       candidates.map(({ passage }) => passage.evidence.sourceId),
     );
@@ -295,14 +332,18 @@ export async function evaluateSemantic(
       ClaimResult,
       { verifiedBy: "nli" }
     >["assessments"][number];
-    const assessments: (Assessment & { block?: string; aligned: boolean })[] =
-      [];
+    const assessments: (Assessment & {
+      block?: string;
+      aligned: boolean;
+      different: boolean;
+      words: Set<string>;
+    })[] = [];
     const detailFound = selected.some(({ detail }) => detail > 0);
     const claimGroups = new Set(
-      claim.text.toLowerCase().match(limitedGroup) ?? [],
+      hypothesis.toLowerCase().match(limitedGroup) ?? [],
     );
     let oversized = false;
-    for (const { passage: candidate, overlap, detail } of selected) {
+    for (const { passage: candidate, overlap } of selected) {
       const { evidence } = candidate;
       // Keep competing factual statements as separate premises; their scores must not mask one another.
       const context = ordered
@@ -312,9 +353,10 @@ export async function evaluateSemantic(
             passage === candidate ||
             (adjacent(evidence, passage.evidence) &&
               !differentLocation(claim.text, passage.body) &&
-              ((!distinct.some(({ passage: other }) => other === passage) &&
-                /^(?:only|except|unless)\b/iu.test(passage.body)) ||
+              (/^(?:only|except|unless)\b/iu.test(passage.body) ||
                 isScopeMarker(passage.body) ||
+                (passage.index < candidate.index &&
+                  /^(?:it|they|he|she)\b/iu.test(candidate.body)) ||
                 (passage.index > candidate.index &&
                   candidate.subject === claimSubject &&
                   claimSubject !== undefined &&
@@ -334,7 +376,7 @@ export async function evaluateSemantic(
       remaining--;
       const scores = await score(
         context.map(({ quote }) => quote).join("\n"),
-        claim.text,
+        hypothesis,
       );
       if (!scores) {
         oversized = true;
@@ -357,8 +399,9 @@ export async function evaluateSemantic(
       const missingQualifier = scopeTerms(premise).some(
         (term) => !claimTerms.includes(term),
       );
-      const additionalQualifier = scopeTerms(claim.text).some(
-        (term) => !anchors(premise).includes(term),
+      const words = new Set(anchors(premise));
+      const additionalQualifier = scopeTerms(hypothesis).some(
+        (term) => !words.has(term),
       );
       const block =
         unresolvedAnswer ||
@@ -366,37 +409,47 @@ export async function evaluateSemantic(
         candidate.incomplete ||
         narrower ||
         missingQualifier ||
-        additionalQualifier
+        additionalQualifier ||
+        possibleReversal(hypothesis, premise)
           ? "A condition or scope difference could change this claim."
-          : !comparableQuantities(claim.text, premise)
+          : !comparableQuantities(hypothesis, premise)
             ? "The numbers or units could not be matched safely."
             : undefined;
-      const aligned =
-        overlap > 0 &&
-        (!detailFound ||
-          detail > 0 ||
-          anchors(premise).some(
-            (term) => claimTerms.includes(term) && !subjectTerms.has(term),
-          ));
-      assessments.push({ evidence: context, scores, aligned, block });
+      const aligned = overlap > 0;
+      const different =
+        differentSubject(claimSubject, candidate.subject) ||
+        swappedParticipants(hypothesis, premise);
+      assessments.push({
+        evidence: context,
+        scores,
+        aligned,
+        block,
+        different,
+        words,
+      });
     }
     if (!assessments.length)
       return uncertain(
         "The complete passage and claim did not fit the model’s token limit.",
       );
     const support = assessments.find(
-      ({ scores, aligned, block, evidence }) =>
-        aligned &&
+      ({ scores, different, block, evidence }) =>
+        !different &&
         !block &&
         scores.entailment >= decisive &&
-        negation.test(claim.text) ===
+        negation.test(hypothesis) ===
           negation.test(evidence.map(({ quote }) => quote).join(" ")),
     );
     const conflict = assessments.find(
-      ({ scores, aligned, block, evidence }) =>
+      ({ scores, aligned, different, block, evidence }) =>
         aligned &&
+        !different &&
         !block &&
         scores.contradiction >= decisive &&
+        !(
+          /\b(?:all|every|each)\b/iu.test(hypothesis) &&
+          evidence.some(({ quote }) => /\b(?:some|several)\b/iu.test(quote))
+        ) &&
         // One description of a person's role or membership need not rule out another.
         !(
           !detailFound &&
@@ -408,39 +461,47 @@ export async function evaluateSemantic(
     );
     const incomplete = oversized || selected.length < distinct.length;
     const scoped = assessments.find(
-      ({ block, aligned, scores }) =>
+      ({ block, aligned, different, scores }) =>
         block &&
+        !different &&
         aligned &&
         Math.max(scores.entailment, scores.contradiction) >= opposing,
     );
     const noProof =
       !incomplete &&
       !detached.length &&
-      !scopeTerms(claim.text).length &&
-      !negation.test(claim.text) &&
-      claim.text.search(quantity) < 0 &&
+      !scopeTerms(hypothesis).length &&
+      !negation.test(hypothesis) &&
+      hypothesis.search(quantity) < 0 &&
       claimSubject !== undefined &&
       assessments.length === distinct.length &&
-      distinct.length === ordered.length &&
-      distinct.every(
-        ({ passage, detail }) =>
-          passage.subject === claimSubject && detail === 0 && !passage.context,
-      ) &&
+      new Set(ordered.map(({ evidence }) => evidence.quote)).size ===
+        distinct.length &&
+      distinct.every(({ passage }) => !passage.context) &&
+      ((claim.hypothesis !== undefined && best > 0) ||
+        distinct.some(
+          ({ passage, detail }) =>
+            passage.subject === claimSubject && detail === 0,
+        )) &&
       assessments.every(({ scores }) => scores.neutral >= 0.9);
+    const opposingSupport =
+      support &&
+      assessments.some(
+        ({ scores, aligned, different, words }) =>
+          !different &&
+          scores.contradiction >= opposing &&
+          (aligned || [...words].some((term) => support.words.has(term))),
+      );
+    const opposingConflict = assessments.some(
+      ({ scores, aligned, different }) =>
+        aligned && !different && scores.entailment >= opposing,
+    );
     const verdict =
       incomplete || scoped
         ? "uncertain"
-        : support &&
-            !assessments.some(
-              ({ scores, aligned }) =>
-                aligned && scores.contradiction >= opposing,
-            )
+        : support && !opposingSupport
           ? "supported"
-          : conflict &&
-              !assessments.some(
-                ({ scores, aligned }) =>
-                  aligned && scores.entailment >= opposing,
-              )
+          : conflict && !opposingConflict
             ? "contradicted"
             : noProof
               ? "unsupported"
@@ -451,9 +512,9 @@ export async function evaluateSemantic(
         (verdict === "unsupported"
           ? "The supplied statements about this subject do not establish the claimed detail."
           : verdict === "supported"
-            ? "The local model found that the quoted passage supports the claim."
+            ? "The quoted source supports this claim."
             : verdict === "contradicted"
-              ? "The local model found that the quoted passage conflicts with the claim."
+              ? "The quoted source and the claim give incompatible information."
               : support || conflict
                 ? "Model scores disagree across relevant passages."
                 : "The available evidence leaves this claim unresolved."));
@@ -461,6 +522,7 @@ export async function evaluateSemantic(
       start: claim.start,
       end: claim.end,
       text: claim.text,
+      ...(claim.hypothesis === undefined ? {} : { hypothesis }),
       verdict,
       verifiedBy: "nli",
       reason,
