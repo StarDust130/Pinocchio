@@ -1,3 +1,4 @@
+import "./playground.css";
 import { Workspace } from "@/components/notebook/workspace";
 import { cases } from "@/benchmark/data";
 
