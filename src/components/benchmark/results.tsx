@@ -624,7 +624,7 @@ function DeepPlaceholder() {
   return (
     <div className="lab-deep">
       <p>🔬 Deep</p>
-      <small>Coming soon</small>
+      <small>Available for bounded local cloud samples</small>
     </div>
   );
 }
@@ -745,16 +745,29 @@ export function BenchmarkResults({
                   </div>
                   <div>
                     <dt>Wrong approvals</dt>
-                    <dd>{metrics.falseApprovals}</dd>
+                    <dd>{metrics.falseApprovals + (metrics.deep?.extraApprovals ?? 0)}</dd>
                   </div>
                   <div>
                     <dt>Not sure</dt>
                     <dd>{percent(metrics.abstention)}</dd>
                   </div>
                   <div>
-                    <dt>Median time</dt>
+                    <dt>{metrics.deep ? "Median check" : "Median time"}</dt>
                     <dd>{milliseconds(metrics.p50Ms)}</dd>
                   </div>
+                  {metrics.deep && (
+                    <>
+                      <div><dt>Gateway requests</dt><dd>{metrics.deep.gatewayRequests}</dd></div>
+                      <div>
+                        <dt>Reported cost</dt>
+                        <dd>
+                          {metrics.deep.unknownCostOperations ? (
+                            metrics.deep.knownCostUsd > 0 ? `$${metrics.deep.knownCostUsd.toFixed(6)} + unknown` : "Unknown"
+                          ) : `$${metrics.deep.knownCostUsd.toFixed(6)}`}
+                        </dd>
+                      </div>
+                    </>
+                  )}
                 </dl>
               </section>
             ))}
