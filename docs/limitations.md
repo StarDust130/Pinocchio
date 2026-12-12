@@ -1,5 +1,14 @@
 # Quick verification scope and limitations
 
+## Deep local release limits
+
+- Deep uses stable statement and citation IDs. Whole compound statements stay together so the judge must account for every material part. Independent atomic decomposition and semantic citation verification remain unvalidated.
+- Large references use selected passages and remain under operational review. A sparse PDF text layer can trigger a warning. Multi-column reading order, tables, implicit exclusions and image-only content still need human review.
+- WAWM has a verified vector artifact. Academy and Assure have keyword indexes while Gateway embedding requests are rate limited. Deep smoke checks are separate from an independently labeled accuracy benchmark.
+- Public inference remains closed. Local request limits do not replace durable rate and spend controls.
+
+## Quick rules
+
 - Quick targets short English statements and policies. Parsed rules accept spacing around grammar keywords and quantities, and case variations in recognized keywords, initial articles and currency codes. Exact matching preserves case, internal whitespace, and punctuation apart from an optional final period. Original claim and evidence text and offsets are preserved. A matching quote can still overlook an exception expressed through unfamiliar wording, an implicit heading, or a cross-reference.
 - Simple permission rules recognize explicit opposites in the same wording and scope, including a literal trailing `if` condition. Modal comparisons are limited to a small set of common action verbs. Complex conditions, double negation, attribution, and indirect paraphrases may be unresolved. Restriction cues can also flag context that ultimately turns out to be irrelevant.
 - Numeric comparisons require the same named property and scope. Quick parses English-style comma grouping and decimal amounts and compares a bounded set of compatible units exactly. This includes days and weeks, minutes and hours, and supported metric mass, length and volume units. It keeps calendar months and years, days and hours, different currencies, and currency symbols and codes separate. Localized decimals, ranges, other unit conversions and more complex amounts may be unresolved. Quick treats a positive `allowed within` period as an upper bound and flags a longer same-scope claim. Shorter windows or different starting events remain uncertain.
