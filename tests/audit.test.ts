@@ -1,6 +1,23 @@
 import { expect, it } from "vitest";
 import { evaluate } from "../src/engine/index.ts";
 
+it("keeps price evidence separate from unrelated permissions about the same item", () => {
+  const reference =
+    "The studio pass costs €18. Buyers can print their studio pass at home.";
+  expect(
+    evaluate({
+      reference,
+      answer: "The studio pass costs €18. The studio pass costs €20.",
+    }).claims.map(({ verdict }) => verdict),
+  ).toEqual(["supported", "contradicted"]);
+  expect(
+    evaluate({
+      reference: reference + " Listed prices exclude tax.",
+      answer: "The studio pass costs €18.",
+    }).claims[0].verdict,
+  ).toBe("uncertain");
+});
+
 it.each([
   ["The studio is open.", "THE STUDIO IS  OPEN!", "supported"],
   [
