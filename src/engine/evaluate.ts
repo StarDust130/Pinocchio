@@ -1,4 +1,9 @@
-import { parsePassage, preparePassage, verify } from "./rules.ts";
+import {
+  isScopeMarker,
+  parsePassage,
+  preparePassage,
+  verify,
+} from "./rules.ts";
 import { isNonFactual, passages } from "./text.ts";
 import type {
   ClaimResult,
@@ -40,12 +45,30 @@ export function evaluate(input: EvaluationInput): EvaluationResult {
   if (reference.length === 0)
     throw new Error("The reference has no text passages.");
   const claims: ClaimResult[] = [];
-  for (const span of passages(input.answer)) {
+  const answer = passages(input.answer);
+  // A detached qualifier may apply to text on either side.
+  let unresolvedAnswerScope = answer.some(
+    ({ text }) => !text.endsWith(":") && isScopeMarker(text),
+  );
+  for (const span of answer) {
     if (isNonFactual(span.text)) continue;
+    if (span.text.endsWith(":") && isScopeMarker(span.text)) {
+      unresolvedAnswerScope = true;
+      continue;
+    }
     for (const { span: part, fact } of parsePassage(span)) {
+      const finding = unresolvedAnswerScope
+        ? {
+            verdict: "uncertain" as const,
+            ruleId: "scope-unresolved" as const,
+            reason:
+              "A separate scope heading or qualifier in the answer may affect this claim.",
+            evidence: [],
+          }
+        : verify(part.text, fact, reference);
       claims.push({
         ...part,
-        ...verify(part.text, fact, reference),
+        ...finding,
         verifiedBy: "rules",
       });
     }
@@ -67,6 +90,11 @@ export function evaluate(input: EvaluationInput): EvaluationResult {
     );
   }
   if (!claims.length) warnings.push("No factual claims were extracted.");
+  else if (counts.supported === 0) {
+    warnings.push(
+      "0% means Quick verified no claims as supported. Read the individual verdicts for contradictions, missing support and uncertainty.",
+    );
+  }
 
   return {
     mode: "quick",
