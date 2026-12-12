@@ -51,7 +51,7 @@ Phase 1 was verified with the full test suite, typecheck, lint, production build
 **Learn:** NLI (entailment, contradiction, neutral), retrieval versus verification, model confidence.
 
 - ✅ Verified Transformers.js 4.3.2 with pinned Xenova DeBERTa Q8, its upstream Apache-2.0 license, label mapping, and asset sizes.
-- ✅ Added an opt-in dialog, model file progress, cancellation and cache reuse. A dedicated browser worker runs single-threaded CPU/WASM and releases the model on mode changes. The Node benchmark adapter is deferred.
+- ✅ Added an opt-in dialog, model file progress, cancellation and cache reuse. A dedicated browser worker runs single-threaded CPU/WASM and releases the model on mode changes.
 - ✅ Ran paired NLI on source passages and original claims, with context checks, original evidence offsets, and a 512-token limit without truncation.
 - ✅ Preserved reliable rules results, reconsidered narrow absent-topic cases, and abstained on unresolved scope and competing scores. Used separate validation examples and production smoke cases.
 - ✅ Added retry and explicit Quick fallback for local model errors. Reports identify the actual mode and model.
@@ -59,6 +59,15 @@ Phase 1 was verified with the full test suite, typecheck, lint, production build
 **Verified:** Production build, 118 unit and regression tests, 14 Playwright flows including real local inference and cache reuse, and the Quick CLI example. The production smoke test exercised paraphrase, direction, contradiction, withheld approval, and the token limit. See [Semantic limits and measurements](limitations.md#semantic-verification-limits) for hardware and known misses.
 
 **Explain it yourself:** Why does NLI differ from embeddings? Why is neutral not always proof of unsupported? Why do we need calibration?
+
+## ✅ Phase 3.5 — Benchmark Lab
+
+- ✅ Freeze 30 synthetic scenarios and 120 independently labeled claims across development, validation and held-out suites. Labels are AI-authored and await human review.
+- ✅ Run Quick and Semantic end-to-end and on standalone claims in the CLI and browser. Reuse the pinned model, with consent and cached browser setup.
+- ✅ Publish a saved Node baseline with an engine signature, dataset fingerprint, evidence, verdicts, errors and timing. Keep earlier engineering audits separate.
+- ✅ Add the comparison, category breakdown, searchable case inspector, cancellation, JSON export and Playground handoff. Verify the production browser model and cache-reuse flow.
+
+See [Benchmark Lab](benchmark.md) for methodology, actual measurements, limitations and reproduction commands.
 
 ## 🔬 Phase 4 — Deep mode and decision policy
 
@@ -77,18 +86,16 @@ Future example idea: load PDF, TXT and Markdown bundles together to show longer 
 
 **Explain it yourself:** When is `liquid/d1.3-ultra` preferable to a generative judge? When would we escalate? Why are probabilities not guarantees? How do Vercel Functions protect the key?
 
-## 📊 Phase 5 — Benchmark Lab (evaluate our evaluator)
+## 📊 Phase 5 — Benchmark follow-up
 
 **Learn:** Human labels, meta-evaluation, overfitting, precision/recall and latency/cost trade-offs.
 
 - [ ] Build a small human-reviewed dataset first (20–40 diverse cases); expand toward 100 only if labels are good. Include genuine model output and clearly labeled adversarial examples.
-- [ ] Separate development, validation and held-out sets by policy document. Freeze held-out labels before scoring. Do not tune using held-out results.
-- [ ] Test exact facts, paraphrases, numbers, negation, unsupported claims, mixed answers, exceptions, conflicting sources, missing facts and prompt injection.
-- [ ] Benchmark the same gold claims across modes to isolate verification; also test end-to-end claim extraction and retrieval. Count missed claims, not only extracted ones.
-- [ ] Report per-verdict accuracy, supported precision, contradiction recall, false acceptance among non-supported gold claims, abstention/coverage, extraction recall, evidence retrieval recall, p50/p95 latency and real API usage/cost. Include sample counts and hardware/model versions. Separate cold/warm timing and do not count errors as correct.
-- [ ] Save versioned JSON results and failures; show them in the Benchmark Lab. Optional small custom benchmark only; never run a full paid benchmark on page load.
+- [ ] Add fresh held-out cases with long documents, more difficult extraction and genuine model answers. Freeze revised labels before scoring.
+- [ ] Extend the Phase 3.5 runner and saved report when Deep ships. Include measured token use and API cost, with the runtime identified.
+- [ ] Add uncertainty estimates and adjudicate evidence alternatives. Preserve historical JSON and keep large paid runs manual.
 
-**Done when:** reproducible runner (add `npm run benchmark`), real saved reports, failures inspectable, no fabricated metrics. Document which mode is actually better and why—or say it isn't.
+**Done when:** a human-reviewed suite and real measured Deep reports are reproducible and inspectable.
 
 **Explain it yourself:** What is the difference between answer groundedness and evaluator accuracy? Why is false acceptance important? How do we avoid test leakage?
 
