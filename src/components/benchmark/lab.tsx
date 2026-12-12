@@ -238,6 +238,7 @@ function Lab({ clear }: { clear: () => void }) {
 
   async function execute(config: Selection, cacheOnly: boolean) {
     if (controller.current) return;
+    if (usesCloud(config.mode) && !loopback()) return;
     const request = new AbortController();
     controller.current = request;
     setSelection(config);
@@ -390,6 +391,7 @@ function Lab({ clear }: { clear: () => void }) {
         }
       : { cases: runnable, mode, track };
     if (!config.cases.length) return;
+    if (usesCloud(config.mode) && !loopback()) return;
     if (config.mode === "quick") {
       void execute(config, false);
       return;
