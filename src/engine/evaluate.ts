@@ -9,6 +9,7 @@ import {
   isCompound,
   isNonFactual,
   passages,
+  sharedObjectClaims,
   type TextSpan,
 } from "./text.ts";
 import type {
@@ -139,48 +140,11 @@ function answerClaims(span: TextSpan): (ReturnType<
 })[] {
   const independent = splitAnswerClaims(span);
   if (independent.length !== 1) return independent;
-  if (
-    /[,;:?!“”"()]|\b(?:if|unless|except|only|when|while|before|after|without|not|never|no|or|to)\b/iu.test(
-      span.text.split(/\s+and\s+/iu)[0],
-    )
-  )
-    return independent;
-  const parts = clauses(span);
-  if (
-    parts.length < 2 ||
-    !/\s+and\s+/iu.test(span.text) ||
-    span.text.includes(";")
-  )
-    return independent;
-  const prefix =
-    /^([\p{L} -]+?\s+(?:includes?|contains?|receives?|offers?|provides?|sells?))\s+\S/iu.exec(
-      parts[0].text,
-    )?.[1];
-  // Recognize a second noun phrase with a determiner or an adjectival modifier.
-  // A bare phrase like "handle complaints" could instead be a second verb.
-  if (
-    !prefix ||
-    !parts
-      .slice(1)
-      .every(
-        ({ text }) =>
-          /^(?:(?:a|an|the|some)\s+|\p{L}+(?:ary|ive|ous|al|less)\s+)\p{L}/iu.test(
-            text,
-          ) &&
-          !/[,;:?!“”"()]|\b(?:if|unless|except|only|when|while|before|after|without|not|never|no|or|but|is|are|was|were|has|have|can|may|must)\b/iu.test(
-            text,
-          ),
-      )
-  )
-    return independent;
-  return [
-    ...parsePassage(parts[0]),
-    ...parts.slice(1).map((part) => ({
-      span: part,
-      fact: null,
-      hypothesis: `${prefix} ${part.text}`,
-    })),
-  ];
+  const shared = sharedObjectClaims(span);
+  if (!shared.length) return independent;
+  return shared.flatMap(({ span: part, hypothesis }) =>
+    hypothesis ? [{ span: part, fact: null, hypothesis }] : parsePassage(part),
+  );
 }
 
 function splitAnswerClaims(span: TextSpan) {
