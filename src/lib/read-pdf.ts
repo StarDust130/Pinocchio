@@ -1,21 +1,36 @@
-import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
+import { getDocument, GlobalWorkerOptions, type PDFDocumentLoadingTask } from "pdfjs-dist";
 
-export async function readPdf(
+export function configurePdfWorker() {
+  GlobalWorkerOptions.workerSrc = new URL(
+    "pdfjs-dist/build/pdf.worker.min.mjs",
+    import.meta.url,
+  ).toString();
+}
+
+export function readPdf(
   bytes: ArrayBuffer,
   characterLimit: number,
   pageLimit: number,
   signal: AbortSignal,
   progress: (page: number, pages: number) => void,
+  limits = { referenceLimit: 50_000, pageLimit: 50, filePageLimit: 50 },
 ) {
-  GlobalWorkerOptions.workerSrc = new URL(
-    "pdfjs-dist/build/pdf.worker.min.mjs",
-    import.meta.url,
-  ).toString();
-  const task = getDocument({
+  configurePdfWorker();
+  return extractPdfPages(getDocument({
     data: new Uint8Array(bytes),
     stopAtErrors: true,
     disableFontFace: true,
-  });
+  }), characterLimit, pageLimit, signal, progress, limits);
+}
+
+export async function extractPdfPages(
+  task: PDFDocumentLoadingTask,
+  characterLimit: number,
+  pageLimit: number,
+  signal: AbortSignal,
+  progress: (page: number, pages: number) => void,
+  limits = { referenceLimit: 50_000, pageLimit: 50, filePageLimit: 50 },
+) {
   let cleanup: Promise<void> | undefined;
   const destroy = () => (cleanup ??= task.destroy().catch(() => {}));
   const abort = () => {
@@ -26,7 +41,9 @@ export async function readPdf(
     signal.throwIfAborted();
     const pdf = await task.promise;
     if (pdf.numPages > pageLimit)
-      throw new Error("Combined PDFs exceed the 50-page limit.");
+      throw new Error(`Combined PDFs exceed the ${limits.pageLimit}-page limit.`);
+    if (pdf.numPages > limits.filePageLimit)
+      throw new Error(`Page count exceeds the ${limits.filePageLimit}-page limit per PDF.`);
     const pages: { number: number; text: string }[] = [];
     for (let number = 1; number <= pdf.numPages; number++) {
       signal.throwIfAborted();
@@ -46,7 +63,7 @@ export async function readPdf(
             characterLimit -= text.length;
             if (characterLimit < 0)
               throw new Error(
-                "Combined source text exceeds 50,000 characters. Remove or shorten a source.",
+                `Combined source text exceeds ${limits.referenceLimit.toLocaleString("en-US")} characters. Remove or shorten a source.`,
               );
             parts.push(text);
           }
@@ -74,7 +91,7 @@ export async function readPdf(
     }
     if (
       error instanceof Error &&
-      /^(Combined |Page \d+ has no)/u.test(error.message)
+      /^(Combined |Page count |Page \d+ has no)/u.test(error.message)
     )
       throw error;
     throw new Error("This PDF could not be read. Try a valid text-based PDF.");
