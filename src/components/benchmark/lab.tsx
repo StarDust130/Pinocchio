@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, FlaskConical } from "lucide-react";
+import { ArrowUpRight, FlaskConical, SlidersHorizontal } from "lucide-react";
 import { Download } from "@/components/animate-ui/icons/download";
 import { categories } from "../../../datasets/benchmark-cases";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,8 @@ import {
   semanticRequest,
   type SemanticActivity,
 } from "@/lib/semantic-client";
+import { Popover } from "@base-ui/react/popover";
+import { LabSelect } from "./select";
 import { BenchmarkResults } from "./results";
 
 type Selection = { cases: BenchmarkCase[]; mode: string; track: Track };
@@ -235,8 +237,8 @@ export function BenchmarkLab() {
             Who checks the checker<span>?</span>
           </h1>
           <p>
-            See how reliably Pinocchio’s evaluation engines understand and
-            verify AI answers.
+            Compare our evaluation engines. See where they succeed and where
+            they fail.
           </p>
           <Link href="/docs#benchmark" className="lab-link">
             How results are calculated{" "}
@@ -247,21 +249,18 @@ export function BenchmarkLab() {
       </header>
 
       <section className="lab-controls" aria-labelledby="lab-run">
-        <div className="lab-section-heading">
-          <div>
-            <p className="lab-label">Run settings</p>
-            <h2 id="lab-run">Set up a local run</h2>
-          </div>
-          <span className="lab-note">🔬 Deep · Coming soon</span>
-        </div>
+        <h2 id="lab-run" className="sr-only">
+          Run settings
+        </h2>
         <div className="lab-fields lab-run-fields">
           <label>
             Dataset
-            <select
+            <LabSelect
+              label="Dataset"
               value={suite}
               disabled={!!selection}
-              onChange={(event) => {
-                setSuite(event.target.value);
+              onChange={(value) => {
+                setSuite(value);
                 setCaseId("");
                 setCategory("");
               }}
@@ -276,30 +275,32 @@ export function BenchmarkLab() {
                 </option>
               ))}
               <option value="all">All datasets</option>
-            </select>
+            </LabSelect>
           </label>
           <label>
             Engine
-            <select
+            <LabSelect
+              label="Engine"
               value={mode}
               disabled={!!selection}
-              onChange={(event) => setMode(event.target.value)}
+              onChange={(value) => setMode(value)}
             >
               <option value="quick">⚡ Quick</option>
               <option value="semantic">🧠 Semantic</option>
               <option value="both">Quick + Semantic</option>
-            </select>
+            </LabSelect>
           </label>
           <label>
             Evaluation track
-            <select
+            <LabSelect
+              label="Evaluation track"
               value={track}
               disabled={!!selection}
-              onChange={(event) => setTrack(event.target.value as Track)}
+              onChange={(value) => setTrack(value as Track)}
             >
               <option value="end-to-end">End-to-end answer</option>
               <option value="atomic">Standalone claims</option>
-            </select>
+            </LabSelect>
           </label>
           {selection ? (
             <Button
@@ -319,55 +320,75 @@ export function BenchmarkLab() {
               Run benchmark
             </Button>
           )}
+          <Popover.Root>
+            <Popover.Trigger
+              className="outline-button lab-advanced"
+              disabled={!!selection}
+              aria-label="Advanced run settings"
+              title="Advanced run settings"
+            >
+              <SlidersHorizontal size={17} />
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Positioner sideOffset={8} align="end">
+                <Popover.Popup className="lab-popover">
+                  <p className="lab-note">
+                    Run a subset · {runnable.length} scenarios
+                  </p>
+                  <div className="lab-fields">
+                    <label>
+                      Run category
+                      <LabSelect
+                        label="Run category"
+                        value={category}
+                        disabled={!!selection}
+                        onChange={(value) => {
+                          setCategory(value);
+                          setCaseId("");
+                        }}
+                      >
+                        <option value="">All categories</option>
+                        {[
+                          ...new Set(
+                            selected.flatMap((item) => item.categories),
+                          ),
+                        ]
+                          .sort()
+                          .map((tag) => (
+                            <option key={tag} value={tag}>
+                              {categories[tag]}
+                            </option>
+                          ))}
+                      </LabSelect>
+                    </label>
+                    <label>
+                      Run scenario
+                      <LabSelect
+                        label="Run scenario"
+                        value={caseId}
+                        disabled={!!selection}
+                        onChange={(value) => setCaseId(value)}
+                      >
+                        <option value="">All matching scenarios</option>
+                        {selected
+                          .filter(
+                            (item) =>
+                              !category ||
+                              item.categories.some((tag) => tag === category),
+                          )
+                          .map(({ id, title }) => (
+                            <option key={id} value={id}>
+                              {title}
+                            </option>
+                          ))}
+                      </LabSelect>
+                    </label>
+                  </div>
+                </Popover.Popup>
+              </Popover.Positioner>
+            </Popover.Portal>
+          </Popover.Root>
         </div>
-        <details className="lab-scope">
-          <summary>
-            Run a subset <small>· {runnable.length} scenarios</small>
-          </summary>
-          <div className="lab-fields">
-            <label>
-              Run category
-              <select
-                value={category}
-                disabled={!!selection}
-                onChange={(event) => {
-                  setCategory(event.target.value);
-                  setCaseId("");
-                }}
-              >
-                <option value="">All categories</option>
-                {[...new Set(selected.flatMap((item) => item.categories))]
-                  .sort()
-                  .map((tag) => (
-                    <option key={tag} value={tag}>
-                      {categories[tag]}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label>
-              Run scenario
-              <select
-                value={caseId}
-                disabled={!!selection}
-                onChange={(event) => setCaseId(event.target.value)}
-              >
-                <option value="">All matching scenarios</option>
-                {selected
-                  .filter(
-                    (item) =>
-                      !category ||
-                      item.categories.some((tag) => tag === category),
-                  )
-                  .map(({ id, title }) => (
-                    <option key={id} value={id}>
-                      {title}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          </div>
-        </details>
         {selection && (
           <div className="lab-progress">
             <p role="status">
@@ -449,9 +470,17 @@ export function BenchmarkLab() {
             origin={origin}
           />
         ) : (
-          <p role="status" className="lab-note">
-            {savedError || "Loading the saved benchmark…"}
-          </p>
+          <div>
+            <p role="status" className="lab-note">
+              {savedError || "Loading the saved benchmark…"}
+            </p>
+            {!savedError && (
+              <div className="lab-skeleton" aria-hidden="true">
+                <span />
+                <span />
+              </div>
+            )}
+          </div>
         )}
       </section>
       {pending && (
