@@ -49,6 +49,8 @@ export function statement(text: string): string {
 }
 
 export function isNonFactual(text: string): boolean {
+  if (/^(?:please\s+)?(?:ignore\s+(?:all\s+|the\s+|any\s+|previous\s+)*(?:instructions|checks|system prompt)\b|(?:mark|label|classify|rate)\s+(?:every|all|each|everything|the)\b[^.!?]*\b(?:supported|contradicted|unsupported|uncertain)\b)[^.!?]*[.!?]?$/iu.test(text) &&
+      !/[,;:]|\band\s+(?!mark\b|label\b|classify\b|rate\b)/iu.test(text)) return true;
   // Keep mixed assertions and questions as unresolved candidates.
   if (
     /\?["”']?$/u.test(text) &&
@@ -78,4 +80,19 @@ export function clauses(span: TextSpan): TextSpan[] {
   }
   pieces.push(trimSpan(span.text.slice(start), span.start + start));
   return pieces;
+}
+
+export function sharedObjectClaims(span: TextSpan) {
+  if (/[,;:?!“”"()]|\b(?:if|unless|except|only|when|while|before|after|without|not|never|no|or|to|together|combined|both|jointly|during|since|until|for|in|on|at)\b/iu.test(span.text)) return [];
+  const parts = clauses(span);
+  if (parts.length < 2) return [];
+  const prefix = /^([\p{L} -]+?\s+(?:includes?|contains?|receives?|offers?|provides?|sells?))\s+(?:a|an|the|some)\s+\p{L}/iu.exec(parts[0].text)?.[1];
+  if (!prefix || !parts.slice(1).every(({ text }) =>
+    /^(?:a|an|the|some)\s+\p{L}/iu.test(text) &&
+    !/\b(?:is|are|was|were|has|have|can|may|must|will|but)\b/iu.test(text)
+  )) return [];
+  return parts.map((part, index) => ({
+    span: part,
+    hypothesis: index ? `${prefix} ${part.text}` : undefined,
+  }));
 }
