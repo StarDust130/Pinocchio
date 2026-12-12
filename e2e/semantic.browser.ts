@@ -142,7 +142,7 @@ test("runs the pinned model in the production worker and reopens its cache", asy
   });
   const start = performance.now();
   await allowModel(page);
-  await expect(page.getByText(/Local model ready/)).toBeVisible({
+  await expect(page.getByText(/Semantic is ready/)).toBeVisible({
     timeout: 300_000,
   });
   console.info("Semantic cold setup ms", Math.round(performance.now() - start));
@@ -293,7 +293,7 @@ test("runs the pinned model in the production worker and reopens its cache", asy
   await page.reload();
   const cached = performance.now();
   await page.getByRole("button", { name: /^Semantic/ }).click();
-  await expect(page.getByText(/Local model ready/)).toBeVisible({
+  await expect(page.getByText(/Semantic is ready/)).toBeVisible({
     timeout: 45_000,
   });
   await expect(page.getByRole("dialog")).toHaveCount(0);
