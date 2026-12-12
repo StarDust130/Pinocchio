@@ -93,7 +93,7 @@ function ExampleRow({
             </small>
           )}
           {difficulty && (
-            <small className="example-difficulty">{difficulty}</small>
+            <small className="example-difficulty" data-difficulty={difficulty.toLowerCase()}>{difficulty}</small>
           )}
           {note && <small>{note}</small>}
         </span>
