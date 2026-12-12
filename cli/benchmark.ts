@@ -4,6 +4,7 @@ import { cpus } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { cases, suites } from "../src/benchmark/data.ts";
+import { deepBenchmarkEngine, deepBenchmarkOperations } from "../src/benchmark/deep.ts";
 import {
   runBenchmark,
   tracks,
@@ -37,17 +38,19 @@ async function main() {
       category: { type: "string" },
       case: { type: "string" },
       out: { type: "string" },
+      "allow-cloud": { type: "boolean" },
+      "deep-url": { type: "string", default: "http://127.0.0.1:3000" },
       help: { type: "boolean" },
     },
   });
   if (values.help) {
     console.log(
-      "npm run benchmark -- [--suite development|validation|held-out|all] [--engine quick|semantic|both] [--track atomic|end-to-end|both] [--case ID] [--category ID] [--model LOCAL_PINNED_Q8_PATH] [--out FILE]",
+      "npm run benchmark -- [--suite development|validation|held-out|all] [--engine quick|semantic|both|deep] [--track atomic|end-to-end|both] [--case ID] [--category ID] [--model LOCAL_PINNED_Q8_PATH] [--allow-cloud] [--deep-url http://127.0.0.1:3000] [--out FILE]",
     );
     return;
   }
   if (
-    !["quick", "semantic", "both"].includes(values.engine) ||
+    !["quick", "semantic", "both", "deep"].includes(values.engine) ||
     ![...tracks, "both"].includes(values.track) ||
     ![...suites, "all"].includes(values.suite)
   )
@@ -60,10 +63,25 @@ async function main() {
         item.categories.some((tag) => tag === values.category)),
   );
   if (!selected.length) throw new Error("No cases match the selected filters.");
+  const selectedTracks = values.track === "both" ? tracks : [values.track as Track];
   const engines: Engine[] = [];
-  if (values.engine !== "semantic")
+  if (values.engine === "quick" || values.engine === "both")
     engines.push({ id: "quick", check: (input) => evaluate(input).claims });
-  if (values.engine !== "quick") {
+  if (values.engine === "deep") {
+    if (!values["allow-cloud"]) throw new Error("Use --allow-cloud to authorize sending the selected synthetic benchmark inputs.");
+    deepBenchmarkOperations(selected, selectedTracks);
+    const url = new URL(values["deep-url"]);
+    if (url.protocol !== "http:" || !["localhost", "127.0.0.1"].includes(url.hostname)
+        || url.username || url.password || url.pathname !== "/" || url.search || url.hash)
+      throw new Error("--deep-url must be an HTTP loopback origin.");
+    const endpoint = new URL("/api/deep", url).href;
+    const response = await fetch(endpoint, { redirect: "error", signal: AbortSignal.timeout(5_000) });
+    if (!response.ok || !(await response.json()).available)
+      throw new Error("Deep benchmarks require an enabled, loopback development server.");
+    const { DeepSession } = await import("../src/deep/client.ts");
+    engines.push(deepBenchmarkEngine(new DeepSession(endpoint), "Node + Gateway"));
+  }
+  if (values.engine === "semantic" || values.engine === "both") {
     const path = values.model;
     if (!path)
       throw new Error("Pass --model with the pinned local Q8 directory.");
@@ -118,7 +136,7 @@ async function main() {
     const report = await runBenchmark({
       cases: selected,
       engines,
-      tracks: values.track === "both" ? tracks : [values.track as Track],
+      tracks: selectedTracks,
       signal: controller.signal,
       environment: {
         engineVersion: engineVersion(),
