@@ -7,8 +7,9 @@ export interface ReferenceDocument {
   id: string;
   name: string;
   kind: "text" | "pdf";
-  pages: { number?: number; text: string; extraction?: "sparse" }[];
+  pages: { number?: number; text: string; extraction?: SourceText["extraction"] }[];
   fingerprint?: string;
+  inspectedImages?: boolean;
   pdf?: File | string;
   size?: number;
 }
@@ -114,7 +115,7 @@ export async function importDocuments(
             item.fingerprint === fingerprint &&
             item.kind === kind &&
             item.size === file.size &&
-            (deep || kind !== "pdf" || item.pages.every(({ text }) => text.trim())),
+            (kind !== "pdf" || (deep ? item.inspectedImages : item.pages.every(({ text }) => text.trim()))),
         )
       : undefined;
     let pages: ReferenceDocument["pages"];
@@ -136,7 +137,7 @@ export async function importDocuments(
         signal,
         (page, pages) => progress({ name: file.name, page, pages, ...(deep ? { stage: "Extracting" } : {}) }),
         deep
-          ? { referenceLimit, pageLimit, filePageLimit: DEEP_LIMITS.pdfPages, allowMissingPages: true }
+          ? { referenceLimit, pageLimit, filePageLimit: DEEP_LIMITS.pdfPages, allowMissingPages: true, inspectImages: true }
           : undefined,
       );
     } else {
@@ -181,6 +182,7 @@ export async function importDocuments(
       kind,
       pages,
       fingerprint,
+      ...(deep && kind === "pdf" ? { inspectedImages: true } : {}),
       size: file.size,
       pdf: kind === "pdf" ? (shared?.pdf ?? file) : undefined,
     });
