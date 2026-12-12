@@ -400,7 +400,7 @@ summary {
 .result-summary {
   scroll-margin-top: 12px;
   margin-bottom: 15px;
-  padding: 15px 19px 12px;
+  padding: 20px 22px 16px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--paper);
@@ -437,12 +437,19 @@ summary {
   color: var(--match);
   white-space: nowrap;
 }
-.evaluation-details { font-size: 12px; }
+.summary-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--muted-foreground);
+  font: 11px/1.5 var(--type-mono), monospace;
+}
 .fact-difference { color: var(--verdict); background: var(--verdict-wash); font-weight: 700; }
 .score-bar {
   display: flex;
   height: 5px;
-  margin: 12px 0 4px;
+  margin: 18px 0 12px;
   border-radius: 2px;
   overflow: hidden;
   background: var(--muted);
@@ -1116,7 +1123,7 @@ summary {
     min-height: 38px;
   }
   .result-summary {
-    padding: 12px 13px 7px;
+    padding: 16px;
   }
   .summary-top {
     gap: 10px;
@@ -1124,7 +1131,7 @@ summary {
   }
   .summary-footer {
     flex-wrap: wrap;
-    gap: 3px;
+    gap: 10px;
   }
   .verdict-list {
     column-gap: 9px;
