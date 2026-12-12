@@ -39,6 +39,8 @@ Set `PINOCCHIO_HOSTED_ENABLED=true` in `.env.local`, restart with `npm run dev`,
 
 Select Deep and click **Agree & continue →** to grant cloud-processing consent. **Remember my documents on this device** is optional. The local setting applies only to the loopback development server. The app uses a relative API URL, so a Vercel custom domain needs no separate CORS setup. Deep inference stays closed on deployments until production abuse and spending controls are in place. If the Playground is ready but Gateway refuses a check, verify the team’s credits and model access in the Gateway dashboard.
 
+Small references can be checked directly. For large custom references, select **Prepare search index** first. Preparation may send all extracted text to the embedding model. An unchanged prepared reference reuses its document vectors. Clearing saved data removes the browser index, and uploaded PDF originals stay in the current workspace session.
+
 ## 🔍 What does it do?
 
 The bundled CLI example uses a 30-day returns policy. Its answer repeats the 30-day rule, claims a 60-day window, and claims that customers receive free replacements.
