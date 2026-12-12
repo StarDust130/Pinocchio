@@ -127,7 +127,12 @@ function answerClaims(span: TextSpan): (ReturnType<
   )
     return independent;
   const parts = clauses(span);
-  if (parts.length !== 2 || !/\s+and\s+/iu.test(span.text)) return independent;
+  if (
+    parts.length < 2 ||
+    !/\s+and\s+/iu.test(span.text) ||
+    span.text.includes(";")
+  )
+    return independent;
   const prefix =
     /^([\p{L} -]+?\s+(?:includes?|contains?|receives?|offers?|provides?|sells?))\s+\S/iu.exec(
       parts[0].text,
@@ -136,17 +141,28 @@ function answerClaims(span: TextSpan): (ReturnType<
   // A bare phrase like "handle complaints" could instead be a second verb.
   if (
     !prefix ||
-    !/^(?:(?:a|an|the|some)\s+|\p{L}+(?:ary|ive|ous|al|less)\s+)\p{L}/iu.test(
-      parts[1].text,
-    ) ||
-    /[;:?!“”"()]|\b(?:if|unless|except|only|when|while|before|after|without|not|never|no|or|but|is|are|was|were|has|have|can|may|must)\b/iu.test(
-      parts[1].text,
-    )
+    !parts
+      .slice(1)
+      .every(
+        ({ text }) =>
+          /^(?:(?:a|an|the|some)\s+|\p{L}+(?:ary|ive|ous|al|less)\s+)\p{L}/iu.test(
+            text,
+          ) &&
+          !/[,;:?!“”"()]|\b(?:if|unless|except|only|when|while|before|after|without|not|never|no|or|but|is|are|was|were|has|have|can|may|must)\b/iu.test(
+            text,
+          ),
+      )
   )
     return independent;
   return [
     ...parsePassage(parts[0]),
-    { span: parts[1], fact: null, hypothesis: `${prefix} ${parts[1].text}` },
+    ...parts
+      .slice(1)
+      .map((part) => ({
+        span: part,
+        fact: null,
+        hypothesis: `${prefix} ${part.text}`,
+      })),
   ];
 }
 
