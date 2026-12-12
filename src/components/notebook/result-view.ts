@@ -1,8 +1,27 @@
 import type {
   ClaimResult,
   EvaluationResult,
+  Evidence,
+  SourceText,
   Verdict,
 } from "../../engine/types.ts";
+
+export function evidenceKind(claim: ClaimResult) {
+  if (claim.verifiedBy === "judge" && claim.unresolved) return undefined;
+  if (claim.verdict === "supported" || claim.verdict === "contradicted") return "proof";
+  if (claim.verdict === "uncertain") return "context";
+}
+
+export function exactExcerpt(sources: readonly SourceText[], evidence: Evidence) {
+  const source = sources.find(({ sourceId, page }) => sourceId === evidence.sourceId && page === evidence.page);
+  return !!source && Number.isInteger(evidence.start) && Number.isInteger(evidence.end) &&
+    evidence.start >= 0 && evidence.start < evidence.end && evidence.end <= source.text.length &&
+    !!evidence.quote.trim() && source.text.slice(evidence.start, evidence.end) === evidence.quote;
+}
+
+export function claimExcerpts(claim: ClaimResult, sources: readonly SourceText[]) {
+  return evidenceKind(claim) ? claim.evidence.filter((item) => exactExcerpt(sources, item)) : [];
+}
 
 export const verdicts = {
   supported: { label: "Matches", emoji: "✅" },
