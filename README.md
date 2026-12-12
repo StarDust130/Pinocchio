@@ -35,9 +35,9 @@ For browser checks, install Chromium with `npx playwright install chromium`, run
 
 Set `AI_GATEWAY_API_KEY` in `.env.local`. The judge and embedding model default to `google/gemini-2.5-flash-lite` and `google/text-embedding-005`. Leave `PINOCCHIO_JUDGE_MODEL` and `PINOCCHIO_EMBEDDING_MODEL` unset to use those defaults, or set them to those exact values.
 
-Set `PINOCCHIO_HOSTED_ENABLED=true` in `.env.local`, restart with `npm run dev`, and open **http://127.0.0.1:3000**. You can instead run `npm run dev:deep` to opt in explicitly. Both launchers accept a port argument such as `-- 3433` and bind to the loopback interface. Use the exact address printed by the launcher.
+Set `PINOCCHIO_HOSTED_ENABLED=true` in `.env.local`, restart with `npm run dev`, and open **http://localhost:3000** or **http://127.0.0.1:3000**. You can instead run `npm run dev:deep` to opt in explicitly. Both launchers accept a port argument such as `-- 3433` and bind to the loopback interface. Keep the browser and API on the same address and port.
 
-Select Deep and click **Agree & continue →** to grant cloud-processing consent. **Remember my documents on this device** is optional. The local setting applies only to the loopback development server. Production and Vercel deployments keep the route closed. If the Playground is ready but Gateway refuses a check, verify the team’s credits and model access in the Gateway dashboard.
+Select Deep and click **Agree & continue →** to grant cloud-processing consent. **Remember my documents on this device** is optional. The local setting applies only to the loopback development server. The app uses a relative API URL, so a Vercel custom domain needs no separate CORS setup. Deep inference stays closed on deployments until production abuse and spending controls are in place. If the Playground is ready but Gateway refuses a check, verify the team’s credits and model access in the Gateway dashboard.
 
 ## 🔍 What does it do?
 
