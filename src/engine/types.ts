@@ -10,6 +10,7 @@ export type RuleId =
   | "scope-unresolved"
   | "compound-claim"
   | "absent-topic"
+  | "event-not-confirmed"
   | "insufficient-evidence";
 
 export type EvaluationInput = (
@@ -40,19 +41,46 @@ export interface Evidence extends Span {
   quote: string;
 }
 
-export interface ClaimResult extends Span {
+interface ClaimFinding extends Span {
   text: string;
   verdict: Verdict;
-  ruleId: RuleId;
   evidence: Evidence[];
   reason: string;
+}
+
+export interface RuleClaimResult extends ClaimFinding {
+  ruleId: RuleId;
   verifiedBy: "rules";
 }
 
-export interface EvaluationResult {
-  mode: "quick";
+export type NliScores = Record<
+  "entailment" | "contradiction" | "neutral",
+  number
+>;
+
+export type ClaimResult =
+  | RuleClaimResult
+  | (ClaimFinding & {
+      verifiedBy: "nli";
+      ruleId?: never;
+      assessments: { evidence: Evidence[]; scores: NliScores }[];
+    });
+
+interface ResultSummary {
   claims: ClaimResult[];
   counts: Record<Verdict, number>;
   groundedness: number | null;
   warnings: string[];
 }
+
+export interface QuickResult extends ResultSummary {
+  mode: "quick";
+  claims: RuleClaimResult[];
+}
+
+export interface SemanticResult extends ResultSummary {
+  mode: "semantic";
+  model: { id: string; revision: string; dtype: "q8"; device: "wasm" };
+}
+
+export type EvaluationResult = QuickResult | SemanticResult;
