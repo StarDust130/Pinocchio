@@ -4,7 +4,15 @@ import { prepareChunks } from "../deep/retrieval.ts";
 import { GatewayFailure, gatewayConfigured, judgeDeep } from "./deep-gateway.ts";
 import { CloudflareFailure, cloudflareConfigured, embedCloudflare } from "./deep-cloudflare.ts";
 
-let active = false;
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { deepBudget } from "../benchmark/budget";
+import { cases, fingerprint } from "../benchmark/data";
+import { benchmarkLedger, BudgetError } from "./benchmark-ledger";
+
+let active = 0;
+let owner: string | null = null;
+const ledger = benchmarkLedger();
 const budgets = {
   cloudflare: { recent: [] as number[], total: 0, cap: 112, perMinute: 32 },
   gateway: { recent: [] as number[], total: 0, cap: 48, perMinute: 16 },
@@ -34,7 +42,13 @@ export function deepStatus(request: Request) {
   if (!port) return response({ available: false, state: process.env.NODE_ENV === "development" && !process.env.VERCEL ? "local-disabled" : "disabled" });
   if (!isLocalHost(request.headers.get("host"), port)) return response({ available: false, state: "local-address", localUrl: `http://127.0.0.1:${port}` });
   const available = gatewayConfigured();
-  return response({ available, state: available ? "ready" : "configuration", embeddingsAvailable: cloudflareConfigured() });
+  let quota;
+  try {
+    const left = ledger.remaining();
+    quota = { ...left, gateway: Math.min(left.gateway, budgets.gateway.cap - budgets.gateway.total),
+      cloudflare: Math.min(left.cloudflare, budgets.cloudflare.cap - budgets.cloudflare.total) };
+  } catch { quota = null; }
+  return response({ available, state: available ? "ready" : "configuration", embeddingsAvailable: cloudflareConfigured(), quota });
 }
 
 async function readBody(request: Request, signal: AbortSignal): Promise<unknown> {
@@ -104,6 +118,41 @@ class LocalLimit extends Error {
   constructor(readonly limit: NonNullable<ReturnType<typeof providerLimit>>) { super(limit.error); }
 }
 
+const enrollment = z.strictObject({
+  id:z.uuid(), consent:z.literal(true), resume:z.boolean(), fingerprint:z.string().length(64),
+  caseIds:z.array(z.string().max(96)).min(1).max(30),
+  tracks:z.array(z.enum(["atomic","end-to-end"])).min(1).max(2),
+  engineVersion:z.string().max(128), runtime:z.string().max(256),
+  gateway:z.number().int().min(1).max(48), cloudflare:z.number().int().min(0).max(112),
+  maxUsd:z.number().min(0.02).max(2.08), concurrency:z.union([z.literal(1),z.literal(2)]),
+});
+async function enroll(request:Request, signal:AbortSignal) {
+  const result = enrollment.safeParse(await readBody(request,signal));
+  if (!result.success) return response({error:"Invalid Deep authorization."},400);
+  const {id,resume,...config} = result.data;
+  const selected = config.caseIds.flatMap(key => cases.filter(item => item.id === key));
+  if (new Set(selected).size !== config.caseIds.length || new Set(config.tracks).size !== config.tracks.length ||
+      await fingerprint(selected) !== config.fingerprint)
+    return response({error:"Unknown or mismatched benchmark selection."},400);
+  if (!gatewayConfigured()) return response({error:"Configure Gateway before starting Deep."},503);
+  const plan = deepBudget(selected,config.tracks);
+  if (plan.cloudflare && !cloudflareConfigured()) return response({error:"Configure Cloudflare before indexing."},503);
+  if (config.gateway > plan.gateway || config.cloudflare > plan.cloudflare)
+    return response({error:"Selected requests exceed this selection’s budget."},400);
+  const signature = createHash("sha256").update(JSON.stringify(config)).digest("hex");
+  signal.throwIfAborted();
+  ledger.start(id,{signature,sample:plan.sample,gateway:config.gateway,cloudflare:config.cloudflare,
+    concurrency:config.concurrency,remainingCents:Math.floor(config.maxUsd*100 + 1e-8),
+    caseIds:config.caseIds,tracks:config.tracks},resume);
+  return response({authorized:true});
+}
+
+function denied(error:unknown, usage?:unknown) {
+  return error instanceof BudgetError
+    ? response({error:error.message,code:error.retryAfter ? "local-throttle" : "budget",usage},429,error.retryAfter)
+    : response({error:"The local benchmark ledger is unavailable. Check the development server.",code:"budget",usage},503);
+}
+
 export async function deepPost(request: Request) {
   const port = localPort();
   if (!port) return response({ error: "Deep cloud inference is disabled. Use the restricted local setup to test it." }, 403);
@@ -114,10 +163,26 @@ export async function deepPost(request: Request) {
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return response({ error: "Send JSON." }, 415);
   if (Number(request.headers.get("content-length")) > DEEP_LIMITS.bodyBytes)
     return response({ error: "Request exceeds the size limit." }, 413);
-  if (active) return response({ error: "Deep is busy. Wait for the current request to finish.", code: "local-busy" }, 429, 2);
+
   const timeout = AbortSignal.timeout(DEEP_LIMITS.timeoutMs);
   const signal = AbortSignal.any([request.signal, timeout]);
-  active = true;
+  if (request.method === "PUT") {
+    try { return await enroll(request,signal); } catch (error) { return denied(error); }
+  }
+  const id = request.headers.get("x-benchmark-run");
+  const operationId = request.headers.get("x-benchmark-operation");
+  let concurrency = 1;
+  if (id !== null) {
+    if (!z.uuid().safeParse(operationId).success) return response({error:"Invalid benchmark request."},400);
+    try { concurrency = ledger.concurrency(id); } catch (error) { return denied(error); }
+  }
+  if (active && (owner !== id || active >= concurrency))
+    return response({ error: "Deep is busy. Wait for the current request to finish.", code: "local-busy" }, 429, 2);
+  owner = id;
+  active++;
+  let attempts = 0;
+  let service: keyof typeof budgets = "gateway";
+  const attemptedUsage = () => attempts ? {provider:service,providerRequests:attempts,model:"unknown",costUsd:null,inputTokens:null,outputTokens:null,durationMs:0} : undefined;
   try {
     let input;
     try {
@@ -129,10 +194,27 @@ export async function deepPost(request: Request) {
     }
     if (!input.success) return response({ error: "Invalid Deep input or missing cloud consent." }, 400);
     const data = input.data;
+    if (id) {
+      const allowed = ledger.selection(id);
+      const selected = cases.filter(item => allowed.caseIds.includes(item.id));
+      if (data.operation === "embed" ? !allowed.cloudflare :
+        !allowed.tracks.includes(data.atomic ? "atomic":"end-to-end") ||
+        !selected.some(item => (data.atomic ? item.claims.some(claim=>claim.standalone === data.answer) : item.answer === data.answer) &&
+          (data.operation === "full" ? JSON.stringify(data.sources) === JSON.stringify(item.sources) :
+           data.evidence.every(entry => item.sources.some(source => source.sourceId === entry.sourceId &&
+             source.page === entry.page && source.text.slice(entry.start,entry.end) === entry.quote)))))
+        return response({error:"Input is outside the authorized benchmark selection."},403);
+    }
     function reserve(provider: keyof typeof budgets) {
       signal.throwIfAborted();
       const limit = providerLimit(provider);
       if (limit) throw new LocalLimit(limit);
+      if (id && operationId) {
+        try { ledger.reserve(id,operationId,provider,attempts === 0); }
+        catch (error) { throw error instanceof BudgetError ? error : new BudgetError("Deep could not reserve the local quota."); }
+      }
+      service = provider;
+      attempts++;
       budgets[provider].total++;
       budgets[provider].recent.push(Date.now());
     }
@@ -189,8 +271,12 @@ export async function deepPost(request: Request) {
     const { output, usage } = await judgeDeep(prompt, signal, () => reserve("gateway"));
     return response(summarizeJudgment(judgeInput, output, [usage]));
   } catch (error) {
-    if (signal.aborted) return response({ error: timeout.aborted ? "Deep timed out. Try a smaller evaluation." : "Deep was cancelled." }, timeout.aborted ? 504 : 499);
-    if (error instanceof LocalLimit) return response({ error: error.message, code: "local-throttle" }, 429, error.limit.retryAfter);
+    if (error instanceof BudgetError) return denied(error,attemptedUsage());
+    if (id && (error instanceof CloudflareFailure || error instanceof GatewayFailure) && error.retryAfter) {
+      try { ledger.defer(error.retryAfter); } catch { return denied(undefined,attemptedUsage()); }
+    }
+    if (signal.aborted) return response({ usage:attemptedUsage(), error: timeout.aborted ? "Deep timed out. Try a smaller evaluation." : "Deep was cancelled." }, timeout.aborted ? 504 : 499);
+    if (error instanceof LocalLimit) return response({ error: error.message, code: "local-throttle", usage:attemptedUsage() }, 429, error.limit.retryAfter);
     if (error instanceof CloudflareFailure) {
       const status = error.kind === "quota" || error.kind === "rate" ? 429 :
         error.kind === "configuration" || error.kind === "authentication" ? 503 :
@@ -204,10 +290,11 @@ export async function deepPost(request: Request) {
         : error.status === 401 ? "Vercel AI Gateway rejected the API key (401). Check the key in .env.local and restart the server."
         : error.status === 403 ? `Vercel AI Gateway refused access to ${error.usage.model} (403). Check your Gateway team’s model access and available credits.`
         : "Gateway could not complete the request. Try again later.";
-      return response({ error: message, usage: error.usage, gatewayStatus: error.status, provider: "gateway", ...(process.env.NODE_ENV === "development" ? { diagnostic: developmentDiagnostic(error) } : {}) }, error.status === 429 ? 429 : 502, error.retryAfter);
+      return response({ error: message, code: "gateway-" + error.status, usage: error.usage, gatewayStatus: error.status, provider: "gateway", ...(process.env.NODE_ENV === "development" ? { diagnostic: developmentDiagnostic(error) } : {}) }, error.status === 429 ? 429 : 502, error.retryAfter);
     }
     return response({ error: "Deep could not validate the evaluation. Try a shorter answer." }, 422);
   } finally {
-    active = false;
+    active--;
+    if (!active) owner = null;
   }
 }
