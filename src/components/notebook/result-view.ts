@@ -26,8 +26,9 @@ export function orderClaims(claims: ClaimResult[]) {
   );
 }
 
-export function resultSummary({ counts, claims }: EvaluationResult) {
+export function resultSummary({ counts, claims, mode }: EvaluationResult) {
   const total = claims.length;
+  const name = mode === "quick" ? "Quick" : "Semantic";
   if (!total)
     return {
       heading: "No factual claims found.",
@@ -37,7 +38,7 @@ export function resultSummary({ counts, claims }: EvaluationResult) {
   if (counts.supported === total)
     return {
       heading: "Everything matches!",
-      detail: "Quick found support for every extracted claim.",
+      detail: `${name} found support for every extracted claim.`,
     };
   if (counts.contradicted)
     return {
@@ -56,7 +57,7 @@ export function resultSummary({ counts, claims }: EvaluationResult) {
     heading: "More checking is needed.",
     detail:
       counts.uncertain === total
-        ? "Quick could not verify any of these claims. Review the source context."
-        : "Quick could not decide whether some claims match the source.",
+        ? `${name} could not verify any of these claims. Review the source context.`
+        : `${name} could not decide whether some claims match the source.`,
   };
 }
