@@ -13,6 +13,7 @@ import {
   summarize,
 } from "../src/benchmark/runner";
 import { evaluate } from "../src/engine";
+import { deepBenchmarkOperations } from "../src/benchmark/deep";
 import type { ClaimResult } from "../src/engine";
 
 const item = cases[0];
@@ -32,6 +33,17 @@ const makeClaim = (
 });
 
 describe("benchmark integrity", () => {
+  it("bounds Deep sample requests before consent and separates output failures from evidence ambiguity", () => {
+    expect(deepBenchmarkOperations([item], ["end-to-end", "atomic"])).toBe(10);
+    expect(() => deepBenchmarkOperations(cases, ["end-to-end"])).toThrow(/16 cloud operations/u);
+    const gold = item.claims[0];
+    expect(claimRow(gold, {
+      id: "s1", text: gold.text, start: gold.start, end: gold.end,
+      verdict: "uncertain", reason: "Missing structured row.", evidence: [],
+      verifiedBy: "judge", status: "missing-judgment",
+    }).outcome).toBe("error");
+  });
+
   it("validates all 120 labels and preserves frozen content", async () => {
     validateCases(cases);
     expect(datasetVersion).toBe(freeze.version);
