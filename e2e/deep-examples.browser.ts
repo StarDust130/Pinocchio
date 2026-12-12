@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { pagePdf } from "./pdf-fixture";
 import type { Evidence } from "../src/engine/types";
 import { evidenceRange } from "../src/deep/contracts";
-import { judgmentRequest, summarizeJudgment } from "../src/deep/judge";
+import { judgmentRequest, summarizeJudgment, type JudgeInput } from "../src/deep/judge";
 
 async function openChallenge(page: Page, collection: RegExp, title: RegExp) {
   await page.getByRole("button", { name: /Example library/ }).click();
@@ -224,6 +224,7 @@ test("shows a compact two-document evidence trail using a mocked judge", async (
   await expect(
     page.getByRole("heading", { name: "1 of 2 claims supported" }),
   ).toBeVisible();
+  await expect(page.locator('[data-decision="reject"]').getByRole("heading", { name: "Reject", exact: true })).toBeVisible();
   await expect(
     page.getByText("Selected passages", { exact: true }),
   ).toBeVisible();
@@ -513,6 +514,8 @@ test("resumes a 50-page custom PDF after reload and offers an explicit keyword f
   expect(preparedBatches.slice(2)).not.toContain(preparedBatches[0]);
   await page.getByRole("button", { name: "Check claims" }).click();
   await expect(page.getByText("Selected passages", { exact: true })).toBeVisible();
+  await expect(page.locator('[data-decision="supported"]').getByRole("heading", { name: "Supported by evidence" })).toBeVisible();
+  await expect(page.getByText("Other sections may contain exceptions.", { exact: true })).toBeVisible();
   await expect(page.getByText("Keyword search only", { exact: true })).toHaveCount(0);
   expect(queryBatches).toBe(1);
 
@@ -558,12 +561,16 @@ test("keeps textless pages addressable in Deep while reporting partial coverage"
     }
     const request = route.request().postDataJSON();
     posted.push(request);
-    expect(request).toMatchObject({ operation: "full", partialReference: true, sources: [{ page: posted.length === 1 ? 2 : 1 }] });
+    expect(request).toMatchObject({ operation: "full", sources: [{ page: posted.length === 1 ? 2 : 1 }] });
+    const partial = posted.length <= 3;
+    expect(request.partialReference).toBe(partial ? true : undefined);
     const source = request.sources[0];
-    const input = { answer, coverage: "retrieved" as const, evidence: [evidenceRange(source, 0, source.text.length)] };
-    await route.fulfill({ json: summarizeJudgment(input, { claims: [
-      { id: "s1", verdict: "supported", evidenceIds: ["e1"], reason: "The south entrance must be locked during drills." },
-    ] }, []) });
+    const coverage = partial ? "retrieved" : "full";
+    const input: JudgeInput = { answer, coverage, evidence: [evidenceRange(source, 0, source.text.length)] };
+    const supported = { id: "s1", verdict: "supported", evidenceIds: ["e1"], reason: "The south entrance must be locked during drills." };
+    // A stray statement ID invalidates the response even when the real claim is supported.
+    const claims = posted.length === 3 ? [supported, { ...supported, id: "s2" }] : [supported];
+    await route.fulfill({ json: summarizeJudgment(input, { claims }, []) });
   });
   await page.goto("/");
   await openDeep(page);
@@ -578,7 +585,9 @@ test("keeps textless pages addressable in Deep while reporting partial coverage"
   await expect(page.getByRole("button", { name: /^part-scan\.pdf/ })).toBeVisible();
   await page.getByRole("textbox", { name: "AI answer" }).fill(answer);
   await page.getByRole("button", { name: "Check claims" }).click();
-  await expect(page.getByRole("heading", { name: "Review required" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Supported by evidence" })).toBeVisible();
+  await expect(page.getByText("Partial PDF extraction", { exact: true })).toBeVisible();
+  await expect(page.getByText("Check the original PDF for missing content.")).toBeVisible();
   await page.getByText("Run details", { exact: false }).click();
   await expect(page.getByText(/1 PDF page\(s\) contain very little extractable text/)).toBeVisible();
   expect(posted).toHaveLength(1);
@@ -590,8 +599,22 @@ test("keeps textless pages addressable in Deep while reporting partial coverage"
   await expect(page.getByRole("button", { name: /^illustrated\.pdf/ })).toBeVisible();
   await page.getByRole("textbox", { name: "AI answer" }).fill(answer);
   await page.getByRole("button", { name: "Check claims" }).click();
-  await expect(page.getByRole("heading", { name: "Review required" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Supported by evidence" })).toBeVisible();
   await page.getByText("Run details", { exact: false }).click();
   await expect(page.getByText(/1 PDF page\(s\) contain images/)).toBeVisible();
   expect(posted).toHaveLength(2);
+  await page.getByRole("button", { name: "Check claims" }).click();
+  await expect(page.locator('[data-decision="review"]').getByRole("heading", { name: "Review required" })).toBeVisible();
+  await expect(page.getByText(/The check could not validate every finding/)).toBeVisible();
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await upload.setInputFiles({
+    name: "complete.pdf", mimeType: "application/pdf",
+    buffer: pagePdf([answer + "\nDrill records must be documented each month."]),
+  });
+  await expect(page.getByRole("button", { name: /^complete\.pdf/ })).toBeVisible();
+  await page.getByRole("textbox", { name: "AI answer" }).fill(answer);
+  await page.getByRole("button", { name: "Check claims" }).click();
+  await expect(page.locator('[data-decision="accept"]').getByRole("heading", { name: "Accept", exact: true })).toBeVisible();
+  await expect(page.getByText("Full reference", { exact: true })).toBeVisible();
+  expect(posted).toHaveLength(4);
 });
