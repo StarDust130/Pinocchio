@@ -1,10 +1,7 @@
 import type { ProgressInfo } from "@huggingface/transformers";
 import { evaluateSemantic, type ScorePair } from "../engine/semantic.ts";
-import {
-  modelBytes,
-  semanticModel,
-  tokenLimit,
-} from "../engine/semantic-model.ts";
+import { modelBytes, semanticModel } from "../engine/semantic-model.ts";
+import { nliScorer } from "./nli-score.ts";
 import type { SemanticRequest, SemanticResponse } from "./semantic-client.ts";
 
 let score: ScorePair | undefined;
@@ -109,45 +106,7 @@ async function load(cacheOnly: boolean): Promise<ScorePair> {
       device: semanticModel.device,
     },
   );
-  const { id2label: labels } = model.config as {
-    id2label?: Record<number, string>;
-  };
-  if (
-    labels?.[0] !== "contradiction" ||
-    labels[1] !== "entailment" ||
-    labels[2] !== "neutral"
-  ) {
-    throw new Error("Unexpected model label mapping.");
-  }
-  return async (premise, hypothesis) => {
-    const input = tokenizer(premise, {
-      text_pair: hypothesis,
-      truncation: false,
-    });
-    try {
-      if (input.input_ids.size > tokenLimit) return null;
-      const { logits } = await model(input);
-      try {
-        const [contradiction, entailment, neutral] = Array.from(
-          logits.data as Float32Array,
-        );
-        const max = Math.max(contradiction, entailment, neutral);
-        const c = Math.exp(contradiction - max);
-        const e = Math.exp(entailment - max);
-        const n = Math.exp(neutral - max);
-        const sum = c + e + n;
-        return {
-          contradiction: c / sum,
-          entailment: e / sum,
-          neutral: n / sum,
-        };
-      } finally {
-        logits.dispose();
-      }
-    } finally {
-      for (const tensor of Object.values(input)) tensor?.dispose();
-    }
-  };
+  return nliScorer(tokenizer, model);
 }
 
 self.addEventListener(
