@@ -28,7 +28,7 @@ export interface SourceText {
   sourceId: string;
   page?: number;
   text: string;
-  extraction?: "sparse";
+  extraction?: "sparse" | "image";
 }
 
 /** Half-open UTF-16 offsets into the original input, as used by String.slice. */
