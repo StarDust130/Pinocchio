@@ -18,6 +18,7 @@ const counterTerms = new Set([
   "prohibited", "forbidden", "only", "before", "after", "never", "not", "without",
   "requires", "prerequisite", "condition", "definition", "means", "defined", "instead", "despite",
 ]);
+const applicability = new Set(["effective", "revision", "cutoff", "supersedes", "superseded", "revised", "superseding", "grandfathered"]);
 function words(text: string) {
   return (text.toLowerCase().match(word) ?? []).filter((term) => !stop.has(term));
 }
@@ -233,6 +234,7 @@ export function rankEvidence(indexes: PreparedIndex[], queries: string[], vector
     const queryTerms = [...new Set(words(query))];
     const lexical: [number, number][] = [];
     const semantic: [number, number][] = [];
+    const revisions: [number, number][] = [];
     const exceptions: [number, number][] = [];
     const lexicalOnly: [number, number][] = [];
     const queryVector = vectors?.subarray(q * EMBEDDING_DIMENSIONS, (q + 1) * EMBEDDING_DIMENSIONS);
@@ -249,6 +251,8 @@ export function rankEvidence(indexes: PreparedIndex[], queries: string[], vector
       }
       if (score > 0) {
         lexical.push([i, score]);
+        if (topicMatches >= Math.min(2, queryTerms.length) && [...applicability].some((term) => terms.has(term)))
+          revisions.push([i, score]);
         if (queryVector && !vector) lexicalOnly.push([i, score]);
         if (topicMatches >= Math.min(2, queryTerms.length) &&
             [...counterTerms].some((term) => terms.has(term) && !queryTerms.includes(term))) {
@@ -261,8 +265,8 @@ export function rankEvidence(indexes: PreparedIndex[], queries: string[], vector
         if (cosine > 0) semantic.push([i, cosine]);
       }
     }
-    for (const ranking of [lexical, semantic, exceptions, lexicalOnly]) ranking.sort((a, b) => b[1] - a[1]);
-    return { lexical, semantic, exceptions, lexicalOnly };
+    for (const ranking of [lexical, semantic, exceptions, revisions, lexicalOnly]) ranking.sort((a, b) => b[1] - a[1]);
+    return { lexical, semantic, exceptions, revisions, lexicalOnly };
   });
 
   const selected = new Set<number>();
@@ -310,10 +314,14 @@ export function rankEvidence(indexes: PreparedIndex[], queries: string[], vector
         if (index !== undefined) add(index);
       }
       if (rank === 0) {
-        for (const { exceptions, lexicalOnly } of rankings) {
+        for (const [q, { exceptions, revisions }] of rankings.entries()) {
           const counter = exceptions[exceptionRank]?.[0];
-          const lexical = lexicalOnly[0]?.[0];
+          const revision = revisions[exceptionRank]?.[0];
+          if (revision !== undefined && /\b(?:\d{4}|prior|previous|old|revision|effective|updated)\b/iu.test(queries[q])) add(revision);
           if (counter !== undefined) add(counter);
+        }
+        for (const { lexicalOnly } of rankings) {
+          const lexical = lexicalOnly[0]?.[0];
           if (lexical !== undefined) add(lexical);
         }
       }
@@ -326,5 +334,5 @@ export function rankEvidence(indexes: PreparedIndex[], queries: string[], vector
     budget = DEEP_LIMITS.evidenceBytes;
     select(18, 1);
   }
-  return [...selected].sort((a, b) => a - b).map((index) => entries[index].evidence);
+  return [...seen.values()];
 }
