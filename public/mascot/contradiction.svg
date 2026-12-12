@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="62 17 139 181">
+    <style>
+.wave{transform-origin:86px 118px;animation:wave 1.2s ease-in-out 2}
+.cheer{transform-origin:110px 117px;animation:cheer .52s ease-in-out 3 alternate}
+.paper{transform-origin:110px 142px;animation:look 1.2s ease-in-out 2 alternate}
+.nose{transform-origin:118px 76px;animation:grow 1.3s ease-out both}
+.lens{transform-origin:156px 104px;animation:look .85s ease-in-out 3 alternate}
+.tilt{transform-origin:109px 100px;animation:look .9s ease-in-out 2 alternate}
+.recoil{transform-origin:109px 103px;animation:recoil .6s ease-out}
+.blink{transform-origin:108px 66px;animation:blink 2.8s ease-in-out 1}
+@keyframes wave{0%,100%{transform:rotate(0)}25%,75%{transform:rotate(-12deg)}50%{transform:rotate(13deg)}}
+@keyframes cheer{to{transform:rotate(-7deg) translateY(-2px)}}
+@keyframes look{to{transform:rotate(7deg)}}
+@keyframes grow{from{transform:scaleX(.34)}to{transform:scaleX(1)}}
+@keyframes recoil{30%{transform:translateY(-5px) rotate(-4deg)}}
+@keyframes blink{0%,90%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+    <g stroke="#38291f" stroke-width="2.35" stroke-linejoin="round" stroke-linecap="round">
+      
+  <path fill="#765841" d="M90 147l-2 20 10 18 9-4-5-18 2-15zm24 0 2 19-3 15 10 5 6-19-2-21z"/>
+  <path fill="#efb77d" d="M91 166l7 17 8-4-5-16zm27-3-4 17 9 4 5-17z"/>
+  <path fill="#654132" d="M99 178c-3 1-3 6-2 7-5-2-10 1-12 5q-1 5 7 5l18-1c5-2 1-11-2-14zm17 1c-4 2-5 7-4 12q2 4 9 4h16q8-3 2-7l-14-4-2-5z"/>
+  <path fill="none" stroke="#c79265" stroke-width="1.4" d="m87 191 20-.8m8 1 23 1"/>
+  <path fill="#d79257" d="M102 101l-1 14 15 1 2-15"/>
+  <path fill="#4e7152" d="M94 108q-7 1-13 7l7 12-2 22q23 11 46-2l-4-20 7-12q-5-5-15-7-11 9-26 0z"/>
+  <path fill="none" stroke="#87a17a" stroke-width="1.3" d="m89 143 11 3m21 1 7-3m-33-24-3 15m31-15 4 14"/>
+  <path fill="#b74e3b" d="M97 105q8 5 23-1l3 8-11 6-10-2-8-4z"/>
+  <path fill="#b74e3b" d="M113 114q3 9 17 10l-3-8-7-5z"/>
+  <path fill="#f7e4ba" stroke-width="1.2" d="M112 126a2 2 0 1 0 0 .1m0 9a2 2 0 1 0 0 .1m0 9a2 2 0 1 0 0 .1"/>
+<path d="M86 118Q77 128 78 144l1 4" fill="none" stroke-width="12"/><path d="M86 118Q77 128 78 144l1 4" fill="none" stroke="#d79257" stroke-width="8"/><g transform="translate(79 150) rotate(182)"><path fill="#efb77d" d="M-6-6c-3-2-5 1-3 5l4 6c4 4 12 1 13-4 1-3-1-7-3-7l-2 4-1-8c-2-3-4-1-4 1v5l-2-5c-2-2-4-1-3 2z"/></g><path d="M130 118q10 8 12 24l1 6" fill="none" stroke-width="12"/><path d="M130 118q10 8 12 24l1 6" fill="none" stroke="#d79257" stroke-width="8"/><g transform="translate(144 150) rotate(178)"><path fill="#efb77d" d="M-6-6c-3-2-5 1-3 5l4 6c4 4 12 1 13-4 1-3-1-7-3-7l-2 4-1-8c-2-3-4-1-4 1v5l-2-5c-2-2-4-1-3 2z"/></g><g class="">
+    <path fill="#d79257" d="M80 71q-11-8-14 4 1 10 14 8l2-2m52-11q11-6 15 3-1 11-15 10"/>
+    <path fill="#efb77d" d="M80 56q2-21 25-24 25 0 30 20l2 24q-3 29-27 30-29-2-32-26z"/>
+    <path fill="#c38451" d="M79 51q1-13 16-19l18-4 17 7-3 12-12 4 3-7-10 9 2-7-16 12-4-5-10 9z"/>
+    <path fill="none" stroke="#b7794c" stroke-width="1.25" d="M83 68q-2 17 10 25m-7-12 4 5m38 3-4 7m-26 3 10 3m6-69 6 5"/>
+    <g fill="#38291f" class="blink"><ellipse cx="98" cy="65" rx="3" ry="4.5"/><ellipse cx="119" cy="65" rx="3" ry="4.5"/></g>
+    <path d="m93 59 7-2m15 .3 7 1.4" fill="none" stroke-width="1.65"/>
+    <ellipse cx="91" cy="80" rx="5" ry="3" fill="#c6664e" opacity=".6" stroke="none"/>
+    <ellipse cx="126" cy="85" rx="4" ry="2.5" fill="#c6664e" opacity=".5" stroke="none"/>
+    <path class="nose" fill="#d79257" d="M118 72q37-2 72 1 13 5 2 12l-74-4"/>
+    <ellipse cx="111" cy="89" rx="4.5" ry="5.5" fill="#8c4134"/>
+    <path fill="#4e7152" d="M78 48q-1-19 12-24 9-5 27-2l20 12-5 10q-18-4-38 5z"/>
+    <path fill="#719071" d="M76 46q35-12 61-5l2 6q-30-3-60 6z"/>
+    <path fill="#b74e3b" d="M105 37q-1-12 12-17 1 12-10 18z"/>
+    <path fill="none" stroke="#e0aaa0" stroke-width="1.1" d="m107 34 7-10"/>
+  </g>
+      <g transform="translate(89 119)"><circle r="2.4" fill="#eed3a6" stroke-width="1.4"/></g>
+      <g transform="translate(128 119)"><circle r="2.4" fill="#eed3a6" stroke-width="1.4"/></g>
+    </g>
+  </svg>
