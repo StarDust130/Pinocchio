@@ -35,9 +35,6 @@ export function Header() {
           <Link href="/" aria-current={pathname === "/" ? "page" : undefined}>
             Playground
           </Link>
-          <span className="upcoming">
-            Sandbox <small>Soon</small>
-          </span>
           <Link
             href="/benchmark"
             aria-current={pathname === "/benchmark" ? "page" : undefined}
