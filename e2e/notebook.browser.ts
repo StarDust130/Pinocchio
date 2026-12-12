@@ -96,12 +96,14 @@ test("maps mixed PDF and TXT evidence to the right page and document", async ({
       name: /View original evidence.*fees\.pdf · Page 2/u,
     })
     .click();
-  await expect(page.getByText("Extracted PDF text")).toBeVisible();
-  await expect(page.locator(".source-text mark")).toHaveText(
-    "The entry fee is EUR 20.",
-  );
-  await expect(page.getByText("Page 2 of 2")).toBeVisible();
-  await page.getByRole("button", { name: "Remove fees.pdf" }).click();
+  const viewer = page.getByRole("dialog");
+  await expect(
+    viewer.locator('canvas[aria-label="Original PDF page 2"]'),
+  ).toBeVisible();
+  await expect(viewer.getByText("The entry fee is EUR 20.")).toBeVisible();
+  await viewer.getByRole("button", { name: "Close preview" }).click();
+  await page.getByRole("button", { name: "Actions for fees.pdf" }).click();
+  await page.getByRole("menuitem", { name: "Remove document" }).click();
   await expect(
     page.getByRole("heading", { name: "Review claims" }),
   ).toHaveCount(0);
@@ -228,9 +230,10 @@ test("accepts a dropped TXT, replaces it, and copies the exact source evidence",
   await expect(
     page.getByRole("button", { name: /dropped.txt.*Ready/ }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Actions for dropped.txt" }).click();
   const [chooser] = await Promise.all([
     page.waitForEvent("filechooser"),
-    page.getByRole("button", { name: "Replace dropped.txt" }).click(),
+    page.getByRole("menuitem", { name: "Replace document" }).click(),
   ]);
   await chooser.setFiles({
     name: "new-fee.txt",
