@@ -1,4 +1,10 @@
-import { ArrowUpRight, ChevronDown } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowUpRight,
+  ChevronDown,
+  FileText,
+  ScanSearch,
+} from "lucide-react";
 import { Copy } from "@/components/animate-ui/icons/copy";
 import { Download } from "@/components/animate-ui/icons/download";
 import type {
@@ -8,7 +14,11 @@ import type {
   Verdict,
 } from "@/engine";
 import type { ReferenceDocument } from "@/lib/documents";
+import type { DeepResult, SourceText } from "@/engine/types";
 import {
+  claimExcerpts,
+  evidenceKind,
+  exactExcerpt,
   orderClaims,
   resultSummary,
   verdictOrder,
@@ -28,6 +38,190 @@ function sourceName(source: Evidence, documents: ReferenceDocument[]) {
     documents.find(({ id }) => id === source.sourceId)?.name ??
     "Pasted reference";
   return source.page === undefined ? name : `${name} · Page ${source.page}`;
+}
+
+function hasTechnicalIssue(claim: ClaimResult) {
+  return (
+    claim.verifiedBy === "judge" &&
+    !!claim.unresolved &&
+    claim.status !== "insufficient-coverage"
+  );
+}
+
+export function reviewClaims(event: React.MouseEvent<HTMLAnchorElement>) {
+  const target = document.getElementById("evidence-inspector");
+  if (!target || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (location.hash !== "#evidence-inspector") history.pushState(history.state, "", "#evidence-inspector");
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+}
+
+function DeepSummary({
+  result,
+  duration,
+  onDownload,
+}: {
+  result: DeepResult;
+  duration: number;
+  onDownload: () => void;
+}) {
+  const { claims, counts, coverage, decision, groundedness } = result;
+  const technicalCount = claims.filter(hasTechnicalIssue).length;
+  const incomplete =
+    result.validation?.complete === false || technicalCount > 0;
+  const verdictCounts = {
+    ...counts,
+    uncertain: counts.uncertain - technicalCount,
+  };
+  const decisionLabel = {
+    review: "Review required",
+    accept: "Accept",
+    reject: "Reject",
+  }[decision];
+  const reason =
+    decision === "reject"
+      ? "At least one claim conflicts with the reference or lacks proof."
+      : decision === "accept"
+        ? "The supplied reference supports every checked claim."
+        : incomplete
+          ? "The check could not verify every statement. Review the affected claims."
+          : coverage === "retrieved"
+            ? "Deep checked selected passages. Other pages may contain exceptions or conflicting evidence."
+            : "At least one claim needs further review.";
+  return (
+    <section
+      id="result-summary"
+      className="result-summary deep-summary"
+      aria-label="Evaluation summary"
+    >
+      <div className="deep-summary-top">
+        <div className="deep-summary-main" role="status">
+          <p className="deep-result-label">
+            <ScanSearch size={15} aria-hidden="true" /> Deep findings
+          </p>
+          <h2>
+            {claims.length
+              ? `${counts.supported} of ${claims.length} claims supported`
+              : "No factual claims found"}
+          </h2>
+          <ul
+            className="verdict-list deep-breakdown"
+            aria-label="Verdict breakdown"
+          >
+            {verdictOrder
+              .filter((verdict) => verdictCounts[verdict] > 0)
+              .map((verdict) => (
+                <li key={verdict} data-verdict={verdict}>
+                  <span className="deep-verdict-dot" aria-hidden="true" />
+                  <b>{verdictCounts[verdict]}</b> {verdicts[verdict].label}
+                </li>
+              ))}
+            {technicalCount > 0 && (
+              <li data-verdict="uncertain">
+                <span className="deep-verdict-dot" aria-hidden="true" />
+                <b>{technicalCount}</b> Check incomplete
+              </li>
+            )}
+          </ul>
+        </div>
+        <div className="deep-decision" data-decision={decision}>
+          <p className="deep-result-label">Decision</p>
+          <h3>{decisionLabel}</h3>
+          <p>{reason}</p>
+        </div>
+      </div>
+      <div className="deep-summary-footer">
+        <p className="summary-meta">
+          <span>
+            Groundedness{" "}
+            {groundedness === null ? "N/A" : formatPercent(groundedness)}
+          </span>
+          <span>
+            {coverage === "retrieved" ? "Selected passages" : "Full reference"}
+          </span>
+          <span>{(duration / 1000).toFixed(2)} s</span>
+        </p>
+        <div className="summary-actions">
+          {claims.length > 0 && (
+            <a className="text-button review-link" href="#evidence-inspector" onClick={reviewClaims}>
+              Review claims <ArrowRight size={14} aria-hidden="true" />
+            </a>
+          )}
+          <button type="button" className="text-button" onClick={onDownload}>
+            <Download size={16} animateOnHover aria-hidden="true" /> Download
+            JSON
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function DeepEvidence({
+  evidence,
+  context,
+  documents,
+  inconclusive,
+  onEvidence,
+  onCopy,
+}: {
+  evidence: Evidence;
+  context?: Evidence[];
+  documents: ReferenceDocument[];
+  inconclusive: boolean;
+  onEvidence: (evidence: Evidence) => void;
+  onCopy: (text: string) => void;
+}) {
+  const name = sourceName(evidence, documents);
+  const wider = context?.find(
+    (item) =>
+      item.sourceId === evidence.sourceId &&
+      item.page === evidence.page &&
+      item.start <= evidence.start &&
+      item.end >= evidence.end &&
+      item.quote.length > evidence.quote.length &&
+      item.quote.slice(
+        evidence.start - item.start,
+        evidence.end - item.start,
+      ) === evidence.quote,
+  );
+  const link = inconclusive ? "Open source context" : evidence.page === undefined ? "Open evidence" : "View in PDF";
+  return (
+    <figure className="deep-evidence">
+      <figcaption>
+        <FileText size={15} aria-hidden="true" />
+        <span>{name}</span>
+      </figcaption>
+      <blockquote>{evidence.quote}</blockquote>
+      <div className="deep-evidence-actions">
+        <button
+          type="button"
+          className="text-button evidence-link"
+          onClick={() => onEvidence(evidence)}
+          aria-label={`${link} · ${name}`}
+        >
+          {link}
+          <ArrowUpRight size={14} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="icon-button"
+          onClick={() => onCopy(evidence.quote)}
+          title="Copy exact excerpt"
+          aria-label="Copy exact excerpt"
+        >
+          <Copy size={15} animateOnHover aria-hidden="true" />
+        </button>
+      </div>
+      {wider && (
+        <details className="deep-evidence-context">
+          <summary>Surrounding text</summary>
+          <blockquote>{wider.quote}</blockquote>
+        </details>
+      )}
+    </figure>
+  );
 }
 
 function explanation(claim: ClaimResult, mode: EvaluationResult["mode"]) {
@@ -113,6 +307,14 @@ export function ResultSummary({
   duration: number;
   onDownload: () => void;
 }) {
+  if (result.mode === "deep")
+    return (
+      <DeepSummary
+        result={result}
+        duration={duration}
+        onDownload={onDownload}
+      />
+    );
   const { counts, groundedness, claims } = result;
   const { emoji, heading, detail } = resultSummary(result);
   return (
@@ -172,13 +374,7 @@ export function ResultSummary({
             <a
               className="text-button review-link"
               href="#evidence-inspector"
-              onClick={(event) => {
-                event.preventDefault();
-                window.history.pushState(null, "", "#evidence-inspector");
-                document
-                  .getElementById("evidence-inspector")
-                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
-              }}
+              onClick={reviewClaims}
             >
               Review claims
             </a>
@@ -195,10 +391,11 @@ export function ResultSummary({
         </div>
       </div>
       <p className="summary-meta">
-        <span>Verified {groundedness === null ? "N/A" : formatPercent(groundedness)}</span>
+        <span>
+          Verified {groundedness === null ? "N/A" : formatPercent(groundedness)}
+        </span>
         <span aria-hidden="true">·</span>
-        <span>{result.mode === "deep" ? "Deep" : result.mode === "semantic" ? "Semantic" : "Quick"}</span>
-        {result.mode === "deep" && <><span aria-hidden="true">·</span><span>Decision · {result.decision}</span></>}
+        <span>{result.mode === "semantic" ? "Semantic" : "Quick"}</span>
         <span aria-hidden="true">·</span>
         <span>{Math.round(duration)} ms</span>
       </p>
@@ -208,6 +405,7 @@ export function ResultSummary({
 
 export function Findings({
   result,
+  sources,
   documents,
   selected,
   active,
@@ -218,6 +416,7 @@ export function Findings({
   onCopy,
 }: {
   result: EvaluationResult;
+  sources: SourceText[];
   documents: ReferenceDocument[];
   selected: number | null;
   active?: Evidence;
@@ -228,7 +427,17 @@ export function Findings({
   onCopy: (text: string) => void;
 }) {
   const { counts, claims, warnings } = result;
-  const modeName = result.mode === "deep" ? "Deep" : result.mode === "quick" ? "Quick" : "Semantic";
+  const deep = result.mode === "deep";
+  const judgeModel = deep
+    ? (result.usage.find((entry) => entry.operation === "judge")?.model ??
+      result.usage.filter((entry) => entry.operation !== "embed").at(-1)?.model)
+    : undefined;
+  const modeName =
+    result.mode === "deep"
+      ? "Deep"
+      : result.mode === "quick"
+        ? "Quick"
+        : "Semantic";
   const availableVerdicts = verdictOrder.filter(
     (verdict) => counts[verdict] > 0,
   );
@@ -237,8 +446,9 @@ export function Findings({
   );
   return (
     <section
-      className="findings"
+      className={deep ? "findings deep-findings" : "findings"}
       id="evidence-inspector"
+      tabIndex={-1}
       aria-labelledby="findings-title"
     >
       <div className="findings-header">
@@ -283,19 +493,22 @@ export function Findings({
           {ordered.map(({ claim, index }) => {
             const open = selected === index;
             const { label, emoji } = verdicts[claim.verdict];
+            const technicalIssue = hasTechnicalIssue(claim);
+            const excerpts = claimExcerpts(claim, sources);
+            const inconclusive = evidenceKind(claim) === "context";
             const numeric =
               claim.ruleId === "quantity-conflict" ||
               claim.ruleId === "comparable-quantity";
-            const sourceLabel = !claim.evidence.length
+            const sourceLabel = !excerpts.length
               ? "Source evidence"
               : claim.verdict === "supported"
                 ? "Supporting evidence"
                 : claim.verdict === "contradicted"
                   ? "Contradicting evidence"
-                  : "Source context";
+                  : "Inconclusive source context";
             return (
               <li
-                key={claim.start}
+                key={claim.verifiedBy === "judge" ? claim.id : claim.start}
                 id={`claim-${claim.start}`}
                 className="claim-row"
                 data-verdict={claim.verdict}
@@ -309,7 +522,12 @@ export function Findings({
                     onClick={() => onClaim(index)}
                   >
                     <span className="claim-verdict">
-                      <span aria-hidden="true">{emoji}</span> {label}
+                      {deep ? (
+                        <span className="deep-verdict-dot" aria-hidden="true" />
+                      ) : (
+                        <span aria-hidden="true">{emoji}</span>
+                      )}{" "}
+                      {technicalIssue ? "Check incomplete" : label}
                     </span>
                     <span className="claim-title">
                       {highlightDifference(claim.text, claim)}
@@ -327,66 +545,95 @@ export function Findings({
                       <p className="reason">
                         {explanation(claim, result.mode)}
                       </p>
-                      <div className="claim-comparison" data-quantity={numeric}>
-                        <div className="source-block">
-                          <h4>{sourceLabel}</h4>
-                          {claim.evidence.length ? (
-                            claim.evidence.map((evidence) => (
-                              <figure
-                                className="evidence-quote"
+                      {claim.verifiedBy === "judge" ? (
+                        excerpts.length > 0 && (
+                          <div
+                            className="deep-citations"
+                            aria-label={sourceLabel}
+                          >
+                            {inconclusive && <p className="finding-note">Inconclusive source context</p>}
+                            {excerpts.map((evidence) => (
+                              <DeepEvidence
                                 key={evidence.passageId}
-                              >
-                                <blockquote>
-                                  {highlightDifference(evidence.quote, claim)}
-                                </blockquote>
-                                <figcaption>
-                                  <button
-                                    type="button"
-                                    className="text-button evidence-link"
-                                    onClick={() => onEvidence(evidence)}
-                                    aria-pressed={
-                                      active?.passageId === evidence.passageId
-                                    }
-                                  >
-                                    <span>
-                                      View original evidence{" "}
-                                      <small>
-                                        · {sourceName(evidence, documents)}
-                                      </small>
-                                    </span>{" "}
-                                    <ArrowUpRight
-                                      size={14}
-                                      aria-hidden="true"
-                                    />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="icon-button"
-                                    onClick={() => onCopy(evidence.quote)}
-                                    aria-label="Copy original evidence"
-                                  >
-                                    <Copy
-                                      size={16}
-                                      animateOnHover
-                                      animateOnTap
-                                      aria-hidden="true"
-                                    />
-                                  </button>
-                                </figcaption>
-                              </figure>
-                            ))
-                          ) : (
-                            <p className="finding-note">
-                              {modeName} has no source quote for this verdict.
-                            </p>
-                          )}
+                                evidence={evidence}
+                                context={claim.context?.filter((item) => exactExcerpt(sources, item))}
+                                documents={documents}
+                                inconclusive={inconclusive}
+                                onEvidence={onEvidence}
+                                onCopy={onCopy}
+                              />
+                            ))}
+                          </div>
+                        )
+                      ) : (
+                        <div
+                          className="claim-comparison"
+                          data-quantity={numeric}
+                        >
+                          <div className="source-block">
+                            <h4>{sourceLabel}</h4>
+                            {excerpts.length ? (
+                              excerpts.map((evidence) => (
+                                <figure
+                                  className="evidence-quote"
+                                  key={evidence.passageId}
+                                >
+                                  <blockquote>
+                                    {highlightDifference(evidence.quote, claim)}
+                                  </blockquote>
+                                  <figcaption>
+                                    <button
+                                      type="button"
+                                      className="text-button evidence-link"
+                                      onClick={() => onEvidence(evidence)}
+                                      aria-pressed={
+                                        active?.passageId === evidence.passageId
+                                      }
+                                    >
+                                      <span>
+                                        {inconclusive ? "View source context" : "View original evidence"}{" "}
+                                        <small>
+                                          · {sourceName(evidence, documents)}
+                                        </small>
+                                      </span>{" "}
+                                      <ArrowUpRight
+                                        size={14}
+                                        aria-hidden="true"
+                                      />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="icon-button"
+                                      onClick={() => onCopy(evidence.quote)}
+                                      aria-label="Copy original evidence"
+                                    >
+                                      <Copy
+                                        size={16}
+                                        animateOnHover
+                                        animateOnTap
+                                        aria-hidden="true"
+                                      />
+                                    </button>
+                                  </figcaption>
+                                </figure>
+                              ))
+                            ) : (
+                              <p className="finding-note">
+                                {modeName} has no source quote for this verdict.
+                              </p>
+                            )}
+                          </div>
                         </div>
-                      </div>
+                      )}
                       <details className="technical technical-panel">
                         <summary>
-                          <span aria-hidden="true">🧪</span>
+                          {!deep && <span aria-hidden="true">🧪</span>}
                           <span>Technical details</span>
-                          <span className="disclosure-hint">Model and evidence scores</span>
+                          <span className="disclosure-hint">
+                            {deep
+                              ? "Provenance and validation"
+                              : "Model and evidence scores"}
+                          </span>
                         </summary>
                         <p>
                           {claim.verifiedBy === "rules" && (
@@ -400,9 +647,12 @@ export function Findings({
                           </code>
                         </p>
                         <p>
-                          {claim.verifiedBy === "nli"
-                            ? "Evaluated by the local model."
-                            : "Checked by rules."}
+                          {claim.verifiedBy === "judge" &&
+                          result.mode === "deep"
+                            ? `Deep judge${judgeModel ? ` · ${judgeModel}` : ""} · ${technicalIssue ? "incomplete validation" : claim.status === "insufficient-coverage" ? "insufficient coverage" : "validated output"}`
+                            : claim.verifiedBy === "nli"
+                              ? "Evaluated by the local model."
+                              : "Checked by rules."}
                         </p>
                         {claim.verifiedBy === "nli" && (
                           <>
@@ -461,7 +711,13 @@ export function Findings({
         </p>
       )}
       <details className="technical technical-panel notes-panel">
-        <summary><span aria-hidden="true">📖</span> {modeName} notes and limitations <span className="disclosure-hint">What to keep in mind</span></summary>
+        <summary>
+          {!deep && <span aria-hidden="true">📖</span>}{" "}
+          {deep ? "Run details" : `${modeName} notes and limitations`}{" "}
+          <span className="disclosure-hint">
+            {deep ? "Search, usage and limitations" : "What to keep in mind"}
+          </span>
+        </summary>
         {result.mode === "semantic" && (
           <p>
             <code>{result.model.id}</code> · {result.model.dtype.toUpperCase()}{" "}
@@ -470,17 +726,69 @@ export function Findings({
         )}
         {result.mode === "deep" && (
           <div>
-            <p>{result.promptVersion} · {result.retrieval.strategy} · {result.retrieval.ranges.length} source ranges checked{result.retrieval.expanded ? " · expanded search" : ""}</p>
-            <p>Index preparation {Math.round(result.retrieval.preparationMs)} ms</p>
-            {[{ label: "Evaluation", entries: result.usage }, { label: "Index preparation", entries: result.retrieval.preparationUsage }].map(({ label, entries }) => entries.length > 0 && <div key={label}>
-              <strong>{label}</strong>
-              <ul>{entries.map((usage, index) => <li key={`${usage.model}-${index}`}>
-                {usage.model} · {usage.providerRequests} Gateway requests · {usage.inputTokens ?? "unknown"} input tokens · {usage.outputTokens ?? "unknown"} output tokens · {usage.costUsd === null ? "cost unknown" : `$${usage.costUsd.toFixed(6)}`}
-              </li>)}</ul>
-            </div>)}
+            <p>
+              {result.promptVersion} · {result.retrieval.strategy} ·{" "}
+              {result.retrieval.ranges.length} source ranges checked
+              {result.retrieval.expanded ? " · expanded search" : ""}
+            </p>
+            {result.validation && (
+              <p>
+                Validation{" "}
+                {result.validation.complete ? "complete" : "incomplete"}
+              </p>
+            )}
+            {result.retrieval.preparationMs > 0 && (
+              <p>
+                Index preparation {Math.round(result.retrieval.preparationMs)}{" "}
+                ms
+              </p>
+            )}
+            {[
+              { label: "Evaluation", entries: result.usage },
+              {
+                label: "Index preparation",
+                entries: result.retrieval.preparationUsage,
+              },
+            ].map(
+              ({ label, entries }) =>
+                entries.length > 0 && (
+                  <div className="deep-run-meter" key={label}>
+                    <strong>{label}</strong>
+                    <ul>
+                      {entries.map((usage, index) => (
+                        <li key={`${usage.model}-${index}`}>
+                          <span>{usage.model}</span>
+                          <small>
+                            {usage.operation === "embed"
+                              ? "Embedding · "
+                              : usage.operation === "judge"
+                                ? "Judge · "
+                                : ""}
+                            {usage.providerRequests} Gateway{" "}
+                            {usage.providerRequests === 1
+                              ? "request"
+                              : "requests"}{" "}
+                            · {(usage.durationMs / 1000).toFixed(2)} s ·{" "}
+                            {usage.inputTokens ?? "unknown"} input /{" "}
+                            {usage.outputTokens ?? "unknown"} output tokens ·{" "}
+                            {usage.costUsd === null
+                              ? "cost unknown"
+                              : `$${usage.costUsd.toFixed(6)}`}
+                            {usage.errorType
+                              ? ` · ${usage.errorType}`
+                              : usage.finishReason
+                                ? ` · ${usage.finishReason}`
+                                : ""}
+                          </small>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ),
+            )}
           </div>
         )}
-        <p>Relevance · N/A &nbsp; Completeness · N/A</p>
+        {!deep && <p>Relevance · N/A &nbsp; Completeness · N/A</p>}
         <ul>
           {warnings.map((warning) => (
             <li key={warning}>{warning}</li>
