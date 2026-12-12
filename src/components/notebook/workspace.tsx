@@ -45,6 +45,7 @@ import { Investigator, Mascot, mascotState, noseScale } from "./mascot";
 import { orderClaims } from "./result-view";
 import { SemanticConsent } from "./semantic-consent";
 import { DeepConsent, DeepSettings } from "./deep-consent";
+import type { ExpectedOutcome } from "./example-outcomes";
 import { ExampleLibrary, selectedExampleTitle } from "./example-library";
 import { SourcePanel, type SourceAddress } from "./source-panel";
 
@@ -54,6 +55,19 @@ const evaluationTimestamp = () => performance.now();
 const deepPersistencePreference = "pinocchio-deep-remember";
 // Bump this key when what Deep sends or how it is processed changes.
 const deepCloudPreference = "pinocchio-deep-cloud-consent-v1";
+
+const deepAvailabilityMessages = {
+  checking: "Checking Deep availability…",
+  unreachable: "Couldn’t check Deep availability. Try again.",
+  configuration:
+    "Set the Gateway key and use the allowlisted models in .env.local.",
+  "local-disabled":
+    "Set PINOCCHIO_HOSTED_ENABLED=true in .env.local and restart npm run dev.",
+  "local-address":
+    "Deep is disabled on this address. Open the loopback URL to check claims.",
+  disabled: "Cloud checks are disabled here. You can still explore examples.",
+} as const;
+type DeepAvailability = "ready" | keyof typeof deepAvailabilityMessages;
 
 function AnswerAction({
   label,
@@ -147,8 +161,13 @@ const clearResults = {
 
 export function Workspace({
   scenario,
+  expectedOutcomes,
 }: {
   scenario?: { answer: string; documents: ReferenceDocument[] };
+  expectedOutcomes: {
+    semantic: Record<string, ExpectedOutcome>;
+    deep: Record<string, ExpectedOutcome>;
+  };
 }) {
   const [mode, setMode] = useState<ActiveMode>("quick");
   const [notebooks, setNotebooks] = useState<Record<ActiveMode, NotebookState>>(
@@ -185,9 +204,9 @@ export function Workspace({
   const [deepDismissed, setDeepDismissed] = useState(false);
   const deepSeed = useRef<AbortController | true | null>(null);
   const [cloudAllowed, setCloudAllowed] = useState(false);
-  const [deepState, setDeepState] = useState<
-    "disabled" | "configuration" | "ready" | "local-disabled" | "local-address"
-  >();
+  const [deepState, setDeepState] = useState<DeepAvailability>("checking");
+  const [deepLocalUrl, setDeepLocalUrl] = useState<string>();
+  const [availabilityAttempt, setAvailabilityAttempt] = useState(0);
   const [deepStage, setDeepStage] = useState<DeepStage>();
   const [persistent, setPersistent] = useState(false);
   const deepSession = useRef<DeepSession | null>(null);
@@ -219,16 +238,44 @@ export function Workspace({
   useEffect(() => {
     if (mode !== "deep") return;
     const request = new AbortController();
-    void import("@/deep/client")
-      .then(({ deepAvailability }) => deepAvailability(request.signal))
-      .then((state) => {
-        if (!request.signal.aborted) setDeepState(state);
-      })
-      .catch(() => {
-        if (!request.signal.aborted) setDeepState("disabled");
-      });
+    const signal = AbortSignal.any([
+      request.signal,
+      AbortSignal.timeout(10_000),
+    ]);
+    async function checkAvailability() {
+      try {
+        const response = await fetch("/api/deep", {
+          cache: "no-store",
+          signal,
+        });
+        if (!response.ok) throw new Error("Deep status request failed.");
+        const { available, state, localUrl } = await response.json();
+        if (request.signal.aborted) return;
+        setDeepLocalUrl(
+          state === "local-address" &&
+            typeof localUrl === "string" &&
+            /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(localUrl) &&
+            Number(localUrl.slice(localUrl.lastIndexOf(":") + 1)) <= 65535
+            ? localUrl
+            : undefined,
+        );
+        if (available === true) setDeepState("ready");
+        else if (
+          available === false &&
+          (state === "disabled" ||
+            state === "configuration" ||
+            state === "local-disabled" ||
+            state === "local-address")
+        )
+          setDeepState(state);
+        else setDeepState("unreachable");
+      } catch {
+        if (!request.signal.aborted) setDeepState("unreachable");
+      }
+    }
+    void checkAvailability();
     return () => request.abort();
-  }, [mode]);
+  }, [mode, availabilityAttempt]);
 
   async function session() {
     if (deepSession.current) return deepSession.current;
@@ -251,12 +298,28 @@ export function Workspace({
     (id) => !documents.some((item) => item.id === id),
   );
   const busy = evaluating || !!progress;
-  const canEvaluate =
-    !!sources.length &&
-    !!answer.trim() &&
-    (mode !== "deep" || !missingChallengeDocuments) &&
-    referenceLength <= referenceLimit &&
-    answer.length <= INPUT_LIMITS.answer;
+  const availabilityReason =
+    mode === "deep" && deepState !== "ready"
+      ? deepAvailabilityMessages[deepState]
+      : undefined;
+  const inputReason = !sources.some(({ text }) => text.trim())
+    ? "Add reference text or attach a document to check claims."
+    : !answer.trim()
+      ? "Enter an AI answer to check claims."
+      : mode === "deep" && missingChallengeDocuments
+        ? "Attach all reference documents for this challenge."
+        : referenceLength > referenceLimit
+          ? `Shorten the reference to ${referenceLimit.toLocaleString("en-US")} characters or fewer.`
+          : answer.length > INPUT_LIMITS.answer
+            ? `Shorten the AI answer to ${INPUT_LIMITS.answer.toLocaleString("en-US")} characters or fewer.`
+            : undefined;
+  const disabledReason = progress
+    ? `${progress.stage ?? "Reading"} ${progress.name}. Wait for document preparation to finish.`
+    : evaluating
+      ? mode === "semantic" && !modelReady
+        ? "Semantic is loading the local model."
+        : "A check is already running."
+      : (availabilityReason ?? inputReason);
   const mood = mascotState(
     busy,
     !!error,
@@ -333,6 +396,7 @@ export function Workspace({
     if (next === "semantic" && (!worker.current || !modelReady))
       void loadModel(true, next);
     if (next === "deep") {
+      setDeepState("checking");
       const allowed = readCloudConsent();
       setCloudAllowed(allowed);
       try {
@@ -510,7 +574,12 @@ export function Workspace({
   async function chooseChallenge(item?: Challenge) {
     const initial = item === undefined;
     if (operation.current || (!initial && mode !== "deep")) return;
-    const existing = notebooks.deep.documents;
+    // Replace library sources as a group. Explicit uploads have separate IDs.
+    const existing = notebooks.deep.documents.filter(
+      ({ id }) =>
+        !deepExamples.some((example) => example.id === id) ||
+        item?.documentIds.includes(id),
+    );
     const notes = initial ? "" : manualReference;
     const collection = initial
       ? deepExamples[Math.floor(Math.random() * deepExamples.length)]
@@ -524,6 +593,9 @@ export function Workspace({
         );
 
     function apply(challenge: Challenge, documents = existing) {
+      deepSession.current?.retain(["notes", ...documents.map(({ id }) => id)]);
+      if (viewer && !documents.some(({ id }) => id === viewer.sourceId))
+        setViewer(null);
       invalidate(
         {
           documents,
@@ -660,9 +732,8 @@ export function Workspace({
   }
 
   async function run(cloudConfirmed = false, remember = persistent) {
-    if (!canEvaluate || operation.current) return;
+    if (disabledReason || operation.current) return;
     if (mode === "deep") {
-      if (deepState !== "ready") return;
       if (!cloudConfirmed && !readCloudConsent()) {
         setCloudAllowed(false);
         setDeepConsent("evaluate");
@@ -940,6 +1011,7 @@ export function Workspace({
         <div className="notebook-tools">
           <ExampleLibrary
             mode={mode}
+            expectedOutcomes={expectedOutcomes}
             busy={busy}
             example={example}
             challenge={activeChallenge}
@@ -981,19 +1053,6 @@ export function Workspace({
           ) : (
             selectedExampleTitle(example)
           )}
-        </p>
-      )}
-      {mode === "deep" && deepState !== "ready" && (
-        <p className="deep-availability" role="status">
-          {deepState === "configuration"
-            ? "Set the Gateway key and use the allowlisted models in .env.local."
-            : deepState === "local-disabled"
-              ? "Set PINOCCHIO_HOSTED_ENABLED=true in .env.local and restart npm run dev."
-              : deepState === "local-address"
-                ? "Open the 127.0.0.1 URL printed by the development server."
-                : deepState === "disabled"
-                  ? "Cloud checks are disabled here. You can still explore examples."
-                  : "Checking cloud availability…"}
         </p>
       )}
       {mode === "deep" && deepConsent && (
@@ -1222,8 +1281,9 @@ export function Workspace({
           <Button
             type="button"
             className="primary-button"
-            disabled={
-              busy || !canEvaluate || (mode === "deep" && deepState !== "ready")
+            disabled={!!disabledReason}
+            aria-describedby={
+              disabledReason ? "check-claims-reason" : undefined
             }
             onClick={() => void run()}
           >
@@ -1246,11 +1306,44 @@ export function Workspace({
         </div>
       </div>
       <div className="workspace-status" role="status">
-        {notice ||
-          (evaluating && mode === "quick"
-            ? "Quick is checking the answer."
-            : "")}
+        {notice && <p>{notice}</p>}
+        {disabledReason && (
+          <p id="check-claims-reason">
+            {disabledReason}
+            {deepState === "local-address" &&
+              disabledReason === availabilityReason &&
+              deepLocalUrl && (
+                <>
+                  {" "}
+                  <a
+                    href={deepLocalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="deep-loopback-link"
+                  >
+                    Open {deepLocalUrl}
+                  </a>{" "}
+                  (new tab)
+                </>
+              )}
+          </p>
+        )}
       </div>
+      {availabilityReason &&
+        deepState !== "checking" &&
+        !(deepState === "local-address" && deepLocalUrl) &&
+        !busy && (
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              setDeepState("checking");
+              setAvailabilityAttempt((previous) => previous + 1);
+            }}
+          >
+            Retry availability
+          </button>
+        )}
       {report && (
         <ResultSummary
           result={report.result}
@@ -1280,15 +1373,6 @@ export function Workspace({
           onEvidence={inspectEvidence}
           onCopy={(text) => copy(text, "Evidence")}
         />
-      ) : !canEvaluate && !busy ? (
-        <div className="empty-notes">
-          <p>
-            {referenceLength > referenceLimit ||
-            answer.length > INPUT_LIMITS.answer
-              ? "Shorten the text to fit the character limits."
-              : "Add reference material and an answer to start checking claims."}
-          </p>
-        </div>
       ) : null}
       <footer className="notebook-footer">
         <p>
