@@ -1,0 +1,30 @@
+[
+  {
+    "id": "supported",
+    "reference": "Returns are allowed within 30 days.",
+    "answer": "Returns are allowed within 30 days.",
+    "expected": [
+      "supported"
+    ]
+  },
+  {
+    "id": "unsupported",
+    "reference": "Returns are allowed within 30 days.",
+    "answer": "Customers receive free replacements.",
+    "expected": [
+      "unsupported"
+    ],
+    "baselineExpected": [
+      "uncertain"
+    ]
+  },
+  {
+    "id": "mixed",
+    "reference": "Returns are allowed within 30 days.",
+    "answer": "Returns are allowed within 30 days. Returns are not allowed within 30 days.",
+    "expected": [
+      "supported",
+      "contradicted"
+    ]
+  }
+]
