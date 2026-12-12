@@ -89,11 +89,11 @@ test("maps mixed PDF and TXT evidence to the right page and document", async ({
   await page.getByRole("button", { name: "Check claims" }).click();
   await expect(page.locator(".claim-toggle")).toContainText("Not sure");
   await expect(page.locator(".claim-detail:visible")).toContainText(
-    "Source context",
+    "Inconclusive source context",
   );
   await page
     .getByRole("button", {
-      name: /View original evidence.*fees\.pdf · Page 2/u,
+      name: /View source context.*fees\.pdf · Page 2/u,
     })
     .click();
   const viewer = page.getByRole("dialog");
@@ -101,12 +101,49 @@ test("maps mixed PDF and TXT evidence to the right page and document", async ({
     viewer.locator('canvas[aria-label="Original PDF page 2"]'),
   ).toBeVisible();
   await expect(viewer.getByText("The entry fee is EUR 20.")).toBeVisible();
+  await expect(viewer.getByLabel("Evidence navigation")).toHaveCount(0);
+  expect(await page.evaluate(() => CSS.highlights.has("notebook-pdf-evidence"))).toBe(false);
   await viewer.getByRole("button", { name: "Close preview" }).click();
   await page.getByRole("button", { name: "Actions for fees.pdf" }).click();
   await page.getByRole("menuitem", { name: "Remove document" }).click();
   await expect(
     page.getByRole("heading", { name: "Review claims" }),
   ).toHaveCount(0);
+});
+
+test("keeps a single proof highlight separate from ordinary previews and clears it after edits", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Reset" }).click();
+  await page.getByLabel("Upload reference files").setInputFiles({
+    name: "returns.pdf", mimeType: "application/pdf",
+    buffer: pagePdf(["Returns are allowed within 30 days."]),
+  });
+  const preview = page.getByTitle("Preview returns.pdf", { exact: true });
+  await preview.click();
+  const viewer = page.getByRole("dialog");
+  await expect(viewer.locator("canvas")).toBeVisible();
+  await expect(viewer.getByLabel("Evidence navigation")).toHaveCount(0);
+  await expect(viewer.locator(".viewer-evidence")).toHaveCount(0);
+  await viewer.getByRole("button", { name: "Close preview" }).click();
+
+  const answer = page.getByRole("textbox", { name: "AI answer" });
+  await answer.fill("Returns are allowed within 30 days. Customers receive a gift.");
+  await page.getByRole("button", { name: "Check claims" }).click();
+  await page.locator(".claim-toggle").filter({ hasText: "Returns are allowed within 30 days." }).click();
+  await page.getByRole("button", { name: /View original evidence.*returns\.pdf/ }).click();
+  await expect(viewer.locator('.notebook-pdf-text[data-verdict="supported"]')).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => CSS.highlights.has("notebook-pdf-evidence"))).toBe(true);
+  await expect(viewer.getByLabel("Evidence navigation")).toHaveCount(0);
+  await viewer.getByRole("button", { name: "Close preview" }).click();
+
+  await page.locator(".claim-toggle").filter({ hasText: "Customers receive a gift." }).click();
+  await expect(page.locator("[data-source-preview]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /View original evidence/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await answer.fill("Returns are allowed within 20 days.");
+  await preview.click();
+  await expect(viewer.locator(".viewer-evidence")).toHaveCount(0);
+  expect(await page.evaluate(() => CSS.highlights.has("notebook-pdf-evidence"))).toBe(false);
 });
 
 test("rejects corrupt and partially scanned PDFs and recovers with a valid source", async ({
