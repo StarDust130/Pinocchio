@@ -1,0 +1,144 @@
+import { createHash } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { cpus } from "node:os";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { cases, suites } from "../src/benchmark/data.ts";
+import {
+  runBenchmark,
+  tracks,
+  type Engine,
+  type Track,
+} from "../src/benchmark/runner.ts";
+import { engineVersion } from "../src/benchmark/engine-version.ts";
+import { evaluate } from "../src/engine/evaluate.ts";
+import { evaluateSemantic, type ScorePair } from "../src/engine/semantic.ts";
+import { semanticModel } from "../src/engine/semantic-model.ts";
+import { nliScorer } from "../src/lib/nli-score.ts";
+
+const weights = {
+  "config.json":
+    "ec0bd14cc28640326474399cd61d38ccd52b64900228799d0f81debda8c4bc53",
+  "tokenizer.json":
+    "a86f883318afa11c8c10466f1bf4efaeb6ded28a52cbe57217a8fa0d0a2a87df",
+  "tokenizer_config.json":
+    "d8d3bb123b99317634d5ee3d1d2d8b2ddb01510a0654687fc2639a5347a7291f",
+  "onnx/model_quantized.onnx":
+    "3fac2500c45c75af42c7711de0d1b93d59577456100208be0dc1f9e8811946b6",
+};
+
+async function main() {
+  const { values } = parseArgs({
+    options: {
+      engine: { type: "string", default: "quick" },
+      suite: { type: "string", default: "held-out" },
+      track: { type: "string", default: "both" },
+      model: { type: "string" },
+      category: { type: "string" },
+      case: { type: "string" },
+      out: { type: "string" },
+      help: { type: "boolean" },
+    },
+  });
+  if (values.help) {
+    console.log(
+      "npm run benchmark -- [--suite development|validation|held-out|all] [--engine quick|semantic|both] [--track atomic|end-to-end|both] [--case ID] [--category ID] [--model LOCAL_PINNED_Q8_PATH] [--out FILE]",
+    );
+    return;
+  }
+  if (
+    !["quick", "semantic", "both"].includes(values.engine) ||
+    ![...tracks, "both"].includes(values.track) ||
+    ![...suites, "all"].includes(values.suite)
+  )
+    throw new Error("Invalid engine, track or suite. Use --help.");
+  const selected = cases.filter(
+    (item) =>
+      (values.suite === "all" || item.suite === values.suite) &&
+      (!values.case || item.id === values.case) &&
+      (!values.category ||
+        item.categories.some((tag) => tag === values.category)),
+  );
+  if (!selected.length) throw new Error("No cases match the selected filters.");
+  const engines: Engine[] = [];
+  if (values.engine !== "semantic")
+    engines.push({ id: "quick", check: (input) => evaluate(input).claims });
+  if (values.engine !== "quick") {
+    const path = values.model;
+    if (!path)
+      throw new Error("Pass --model with the pinned local Q8 directory.");
+    for (const [name, expected] of Object.entries(weights)) {
+      const actual = createHash("sha256")
+        .update(await readFile(join(path, name)))
+        .digest("hex");
+      if (expected !== actual)
+        throw new Error(`Pinned model checksum mismatch: ${name}`);
+    }
+    let dispose: (() => Promise<unknown>) | undefined;
+    let score: ScorePair | undefined;
+    engines.push({
+      id: "semantic",
+      model: { ...semanticModel, device: "cpu" },
+      async setup() {
+        const { AutoTokenizer, AutoModelForSequenceClassification } =
+          await import("@huggingface/transformers");
+        const options = { local_files_only: true };
+        const tokenizer = await AutoTokenizer.from_pretrained(path, options);
+        const model = await AutoModelForSequenceClassification.from_pretrained(
+          path,
+          {
+            ...options,
+            device: "cpu",
+            dtype: semanticModel.dtype,
+            session_options: { intraOpNumThreads: 1 },
+          },
+        );
+        dispose = () => model.dispose();
+        score = nliScorer(tokenizer, model);
+      },
+      async check(input, signal) {
+        if (!score) throw new Error("Model unavailable.");
+        const scorePair = score;
+        return (
+          await evaluateSemantic(input, (premise, hypothesis) => {
+            signal.throwIfAborted();
+            return scorePair(premise, hypothesis);
+          })
+        ).claims;
+      },
+      async close() {
+        await dispose?.();
+      },
+    });
+  }
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  process.once("SIGINT", cancel);
+  try {
+    const report = await runBenchmark({
+      cases: selected,
+      engines,
+      tracks: values.track === "both" ? tracks : [values.track as Track],
+      signal: controller.signal,
+      environment: {
+        engineVersion: engineVersion(),
+        runtime: `Node ${process.version} · ${process.platform}/${process.arch} · CPU`,
+        hardware: `${cpus()[0]?.model ?? "Unknown CPU"} · ${cpus().length} logical cores`,
+      },
+    });
+    if (values.out)
+      await writeFile(values.out, JSON.stringify(report) + "\n", {
+        flag: "wx",
+      });
+    else console.log(JSON.stringify(report));
+    if (report.status !== "completed")
+      process.exitCode = report.status === "cancelled" ? 130 : 1;
+  } finally {
+    process.removeListener("SIGINT", cancel);
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+});
