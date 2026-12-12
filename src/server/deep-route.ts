@@ -1,0 +1,158 @@
+import { byteLength, DEEP_LIMITS, deepRequestSchema, passageId } from "../deep/contracts.ts";
+import { summarizeJudgment } from "../deep/judge.ts";
+import { prepareChunks } from "../deep/retrieval.ts";
+import { passages } from "../engine/text.ts";
+import { embedDeep, GatewayFailure, gatewayConfigured, judgeDeep } from "./deep-gateway.ts";
+
+let active = false;
+const recent: number[] = [];
+let total = 0;
+
+function localHost() {
+  if (process.env.NODE_ENV !== "development" || process.env.VERCEL) return;
+  const localOptIn = process.env.PINOCCHIO_LOCAL_DEEP;
+  if (localOptIn !== "1" && !(localOptIn === "from-env" && process.env.PINOCCHIO_HOSTED_ENABLED === "true")) return;
+  const port = process.env.PINOCCHIO_LOCAL_DEEP_PORT ?? "3000";
+  if (/^[1-9]\d{0,4}$/u.test(port) && Number(port) <= 65535) return `127.0.0.1:${port}`;
+}
+
+function response(body: unknown, status = 200, retryAfter?: number) {
+  return Response.json(body, {
+    status,
+    headers: { "Cache-Control": "no-store", ...(retryAfter ? { "Retry-After": String(retryAfter) } : {}) },
+  });
+}
+
+export function deepStatus(request: Request) {
+  const host = localHost();
+  if (!host) return response({ available: false, state: process.env.NODE_ENV === "development" && !process.env.VERCEL ? "local-disabled" : "disabled" });
+  if (request.headers.get("host") !== host) return response({ available: false, state: "local-address", localUrl: `http://${host}` });
+  const available = gatewayConfigured();
+  return response({ available, state: available ? "ready" : "configuration" });
+}
+
+async function readBody(request: Request, signal: AbortSignal): Promise<unknown> {
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error("Missing body");
+  const chunks: Uint8Array<ArrayBufferLike>[] = [];
+  let size = 0;
+  let complete = false;
+  const abort = () => void reader.cancel().catch(() => {});
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > DEEP_LIMITS.bodyBytes) throw new RangeError("Request exceeds the size limit.");
+      chunks.push(value);
+    }
+    signal.throwIfAborted();
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    complete = true;
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } finally {
+    signal.removeEventListener("abort", abort);
+    if (!complete) void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+export async function deepPost(request: Request) {
+  const host = localHost();
+  if (!host) return response({ error: "Deep cloud inference is disabled. Use the restricted local setup to test it." }, 403);
+  if (request.headers.get("origin") !== `http://${host}` || request.headers.get("host") !== host) {
+    return response({ error: "Deep accepts requests from the local Playground only." }, 403);
+  }
+  if (!gatewayConfigured()) return response({ error: "Set the server-side Gateway key and allowlisted models." }, 503);
+  if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return response({ error: "Send JSON." }, 415);
+  if (Number(request.headers.get("content-length")) > DEEP_LIMITS.bodyBytes)
+    return response({ error: "Request exceeds the size limit." }, 413);
+  if (active) return response({ error: "Deep is busy. Wait for the current request to finish." }, 429, 2);
+  if (total >= 160) return response({ error: "The local Deep spending guard reached its request limit. Check Gateway usage before restarting." }, 429);
+  const now = Date.now();
+  while (recent.length && now - recent[0] >= 60_000) recent.shift();
+  if (recent.length >= 48) return response({ error: "Deep reached its local request limit. Try again shortly." }, 429,
+    Math.ceil((60_000 - (now - recent[0])) / 1000));
+
+  const timeout = AbortSignal.timeout(DEEP_LIMITS.timeoutMs);
+  const signal = AbortSignal.any([request.signal, timeout]);
+  active = true;
+  try {
+    let input;
+    try {
+      input = deepRequestSchema.safeParse(await readBody(request, signal));
+    } catch (error) {
+      if (signal.aborted) throw error;
+      if (error instanceof RangeError) return response({ error: "Request exceeds the size limit." }, 413);
+      return response({ error: "Invalid JSON request." }, 400);
+    }
+    if (!input.success) return response({ error: "Invalid Deep input or missing cloud consent." }, 400);
+    const data = input.data;
+    function reserve() {
+      signal.throwIfAborted();
+      total++;
+      recent.push(Date.now());
+    }
+    if (data.operation === "embed") {
+      if (data.values.some((value) => !value.trim() || byteLength(value) > DEEP_LIMITS.chunkBytes))
+        return response({ error: "One or more embedding inputs exceed the supported size." }, 400);
+      reserve();
+      return response(await embedDeep(data.values, signal));
+    }
+    if (!data.atomic && passages(data.answer).length > DEEP_LIMITS.claims)
+      return response({ error: "This answer exceeds Deep’s 32-statement limit. Split it into smaller answers." }, 400);
+    const addresses = new Set<string>();
+    if (data.operation === "full") {
+      if (!data.sources.some(({ text }) => text.trim()) ||
+        data.sources.reduce((sum, { text }) => sum + byteLength(text), 0) > DEEP_LIMITS.fullBytes)
+        return response({ error: "This reference requires indexed retrieval." }, 400);
+      for (const source of data.sources) {
+        const address = JSON.stringify([source.sourceId, source.page ?? null]);
+        if (addresses.has(address)) return response({ error: "Duplicate source or page." }, 400);
+        addresses.add(address);
+      }
+    } else {
+      if (data.evidence.reduce((sum, { quote }) => sum + byteLength(quote), 0) > DEEP_LIMITS.evidenceBytes)
+        return response({ error: "The retrieved evidence exceeds the context limit." }, 400);
+      for (const item of data.evidence) {
+        if (addresses.has(item.passageId) || item.end - item.start !== item.quote.length ||
+          !item.quote.trim() || passageId(item, item.start, item.end) !== item.passageId) {
+          return response({ error: "Invalid or duplicate evidence range." }, 400);
+        }
+        addresses.add(item.passageId);
+      }
+    }
+    const documents = new Set((data.operation === "full" ? data.sources : data.evidence).map(({ sourceId }) => sourceId));
+    if (documents.size > DEEP_LIMITS.documents + 1) return response({ error: "Too many reference sources." }, 400);
+
+    const evidence = data.operation === "full"
+      ? prepareChunks(data.sources, false).map((chunk) => chunk.evidence)
+      : data.evidence;
+    const judgeInput = {
+      answer: data.answer, atomic: data.atomic, evidence,
+      coverage: data.operation === "full" ? "full" as const : "retrieved" as const,
+    };
+    reserve();
+    const { output, usage } = await judgeDeep(judgeInput, signal);
+    return response(summarizeJudgment(judgeInput, output, [usage]));
+  } catch (error) {
+    if (signal.aborted) return response({ error: timeout.aborted ? "Deep timed out. Try a smaller evaluation." : "Deep was cancelled." }, timeout.aborted ? 504 : 499);
+    if (error instanceof GatewayFailure) {
+      const message = error.status === 429 ? "Gateway rate limit reached. Try again later."
+        : error.status === 402 ? "The Gateway spending limit or credit balance blocked this request."
+        : error.status === 401 || error.status === 403 ? "Gateway denied the request. Check the project’s key and model access."
+        : "Gateway could not complete the request. Try again later.";
+      return response({ error: message, usage: error.usage, gatewayStatus: error.status }, error.status === 429 ? 429 : 502, error.status === 429 ? 30 : undefined);
+    }
+    return response({ error: "Deep could not validate the evaluation. Try a shorter answer." }, 422);
+  } finally {
+    active = false;
+  }
+}
