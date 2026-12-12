@@ -8,9 +8,8 @@ const source = {
   text: "Returns are free only for unopened orders.",
 };
 const evidence = evidenceRange(source, 0, source.text.length);
-const raw = (text: string, evidenceIds = [evidence.passageId]) => ({
-  text,
-  start: 0,
+const raw = (evidenceIds = ["e1"]) => ({
+  id: "s1",
   verdict: "supported" as const,
   evidenceIds,
   reason: "The handbook states the policy.",
@@ -28,7 +27,7 @@ describe("Deep evidence integrity", () => {
     const findings = validateJudgment(
       { answer, coverage: "full", evidence: [evidence, other] },
       {
-        claims: [raw(answer, [evidence.passageId, other.passageId])],
+        claims: [raw(["e1", "e2"])],
       },
     );
     expect(findings[0]).toMatchObject({
@@ -43,7 +42,7 @@ describe("Deep evidence integrity", () => {
   it("blocks approval when a judge drops a material qualifier or invents a citation", () => {
     const answer = source.text;
     const input = { answer, coverage: "full" as const, evidence: [evidence] };
-    for (const claim of [raw("Returns are free"), raw(answer, ["invented"])]) {
+    for (const claim of [{ ...raw(), text: "Returns are free" }, raw(["invented"])]) {
       const claims = validateJudgment(input, { claims: [claim] });
       expect(claims.every((item) => item.verdict === "uncertain")).toBe(true);
       expect(applyDecisionPolicy(claims)).toBe("review");
@@ -59,12 +58,12 @@ describe("Deep evidence integrity", () => {
     };
     expect(
       validateJudgment(input, {
-        claims: [{ ...raw(answer, []), verdict: "unsupported" }],
+        claims: [{ ...raw([]), verdict: "unsupported" }],
       })[0].verdict,
     ).toBe("uncertain");
     const supported = validateJudgment(
-      { ...input, coverage: "full" },
-      { claims: [raw(answer)] },
+      { ...input, answer: source.text, coverage: "full" },
+      { claims: [raw()] },
     );
     expect(applyDecisionPolicy(supported, { incomplete: true })).toBe("review");
     expect(
@@ -76,9 +75,7 @@ describe("Deep evidence integrity", () => {
   });
 });
 
-it("accepts Gemini's transport shape while rejecting out-of-bounds judgments locally", async () => {
-  const { gatewayJudgmentSchema } = await import("../src/server/deep-gateway");
-  const { judgmentSchema } = await import("../src/deep/judge");
+it("rejects obsolete offset output locally", () => {
   const response = {
     claims: [
       {
@@ -90,6 +87,6 @@ it("accepts Gemini's transport shape while rejecting out-of-bounds judgments loc
       },
     ],
   };
-  expect(gatewayJudgmentSchema.safeParse(response).success).toBe(true);
-  expect(judgmentSchema.safeParse(response).success).toBe(false);
+  expect(validateJudgment({ answer: source.text, coverage: "full", evidence: [evidence] }, response)[0].status)
+    .toBe("missing-judgment");
 });
