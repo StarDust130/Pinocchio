@@ -28,7 +28,9 @@ export default function Home() {
   const displayedScore =
     score == null
       ? "N/A"
-      : `${score === 1 ? 100 : Math.min(99.9, Math.round(score * 1000) / 10)}%`;
+      : score > 0 && score < 0.001
+        ? "<0.1%"
+        : `${score === 1 ? 100 : Math.min(99.9, Math.round(score * 1000) / 10)}%`;
 
   return (
     <main className="mx-auto max-w-5xl px-6 py-12">
@@ -105,7 +107,7 @@ export default function Home() {
         {result && (
           <div className="grid gap-1 border-t border-stone-300 pt-6">
             <h2 className="text-xl font-semibold">
-              Groundedness · {displayedScore}
+              Verified groundedness · {displayedScore}
             </h2>
             {result.claims.length > 0 && (
               <p className="text-sm text-stone-600">
