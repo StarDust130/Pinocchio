@@ -33,13 +33,20 @@ For browser checks, install Chromium with `npx playwright install chromium`, run
 
 ### Test Deep locally
 
-Set `AI_GATEWAY_API_KEY` in `.env.local`. The judge and embedding model default to `google/gemini-2.5-flash-lite` and `google/text-embedding-005`. Leave `PINOCCHIO_JUDGE_MODEL` and `PINOCCHIO_EMBEDDING_MODEL` unset to use those defaults, or set them to those exact values.
+Copy the settings from `.env.example` into `.env.local`. Set `AI_GATEWAY_API_KEY` for Gemini 2.5 Flash-Lite. Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` for Workers AI with `@cf/google/embeddinggemma-2` (768 dimensions). Small references can use the Gemini key alone. Keep both credentials server-side.
 
-Set `PINOCCHIO_HOSTED_ENABLED=true` in `.env.local`, restart with `npm run dev`, and open **http://localhost:3000** or **http://127.0.0.1:3000**. You can instead run `npm run dev:deep` to opt in explicitly. Both launchers accept a port argument such as `-- 3433` and bind to the loopback interface. Keep the browser and API on the same address and port.
+Set `PINOCCHIO_HOSTED_ENABLED=true` and run `npm run dev`, or run `npm run dev:deep` for explicit local opt-in. Both accept a port, for example `npm run dev:deep -- 3433`. Open the loopback address printed by the server. Deployment inference stays closed pending durable abuse and spending controls.
 
-Select Deep and click **Agree & continue →** to grant cloud-processing consent. **Remember my documents on this device** is optional. The local setting applies only to the loopback development server. The app uses a relative API URL, so a Vercel custom domain needs no separate CORS setup. Deep inference stays closed on deployments until production abuse and spending controls are in place. If the Playground is ready but Gateway refuses a check, verify the team’s credits and model access in the Gateway dashboard.
+Select Deep and click **Agree & continue →**. Deep sends the answer and full text or selected passages to Gemini through Vercel AI Gateway. For larger references, **Prepare search index** sends extracted chunks to Cloudflare Workers AI. Later hybrid checks send answer-derived queries to Cloudflare. WAWM, Academy, and Assure use bundled Cloudflare indexes. Selecting a challenge reads local assets.
 
-Small references can be checked directly. For large custom references, select **Prepare search index** first. Preparation may send all extracted text to the embedding model. An unchanged prepared reference reuses its document vectors. Clearing saved data removes the browser index, and uploaded PDF originals stay in the current workspace session.
+**Remember my documents on this device** enables IndexedDB checkpoints. To resume after reload, reattach the same file and select **Prepare search index**. Uploaded PDF originals stay in the current workspace session. If Cloudflare is unavailable, Deep can offer an explicit **Check with keyword search** action. Results identify the coverage used.
+
+To regenerate the synthetic example indexes with the configured Cloudflare account:
+
+```bash
+node --env-file=.env.local --import tsx scripts/prepare-deep-examples.ts --indexes-only --embed
+npm test -- tests/deep-examples.test.ts tests/deep-retrieval.test.ts
+```
 
 ## 🔍 What does it do?
 

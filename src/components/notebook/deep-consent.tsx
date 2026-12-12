@@ -62,8 +62,10 @@ export function DeepConsent({
             </Investigator>
           </div>
           <Dialog.Description>
-            Deep sends your answer and document text to cloud AI. Preparing
-            large documents may send all extracted text.
+            Deep sends your answer and selected source text to Gemini through
+            Vercel AI Gateway. For small references, Gemini receives the full
+            extracted text. Hybrid search sends document chunks and answer-derived
+            queries to Cloudflare Workers AI.
           </Dialog.Description>
           <RememberDocuments checked={remember} onChange={setRemember} />
           <div className="semantic-dialog-actions">

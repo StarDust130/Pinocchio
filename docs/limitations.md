@@ -2,10 +2,12 @@
 
 ## Deep local release limits
 
-- Deep uses stable statement and citation IDs. Whole compound statements stay together so the judge must account for every material part. Independent atomic decomposition and semantic citation verification remain unvalidated.
-- Large references use selected passages and remain under operational review. A sparse PDF text layer can trigger a warning. Multi-column reading order, tables, implicit exclusions and image-only content still need human review.
-- WAWM has a verified vector artifact. Academy and Assure have keyword indexes while Gateway embedding requests are rate limited. Deep smoke checks are separate from an independently labeled accuracy benchmark.
-- Public inference remains closed. Local request limits do not replace durable rate and spend controls.
+- Deep preserves dependent clauses and shared conditions. It splits clearly independent predicates, and the judge checks each material qualifier in remaining compound statements. Citation integrity verifies the source range. Semantic entailment still depends on the judge and targeted consistency checks.
+- Large references use selected passages. A model can miss an exception, a conflicting revision, or a needed definition. Selected evidence can support a claim while the answer still requires review. Only full extracted coverage can justify an unsupported verdict.
+- Deep allows up to five active source files, 100 pages per PDF, 300 PDF pages combined, and 600,000 extracted characters. It keeps textless pages addressable in partially readable PDFs and reports incomplete coverage. Fully textless or unreadable PDFs are rejected. OCR, layout reconstruction for complex tables, and missed images or diagrams remain limitations.
+- Embeddings use a 24-input application cap verified with Workers AI. Preparation can pause when a time, rate, or request cap is reached. Completed batches remain in memory and can persist with consent when browser storage is available. A request interrupted before its result arrives may have to be submitted again.
+- All three built-in indexes use the same Cloudflare model and preprocessing as custom references. Static checks validate the ordered inputs, vector norms and artifact checksums. The live Deep cases are smoke tests, and 99% accuracy remains unmeasured on independently reviewed cases.
+- Liquid d1.3 Ultra and Gemini 2.5 Flash were tried in a bounded comparison. Routine inference uses Gemini Flash-Lite with one possible follow-up. Public inference remains closed pending durable abuse and spending limits.
 
 ## Quick rules
 
@@ -22,7 +24,7 @@ A useful next improvement is to measure false support and abstention on a larger
 ## Playground document limits
 
 - The workspace accepts up to five UTF-8 TXT or text-based PDF files, 10 MB per file, 50 PDF pages in total, and 50,000 source characters across pasted text and uploads. The answer limit is 5,000 characters.
-- A PDF with a textless page is rejected, including a partially scanned PDF or a text PDF with a blank page. A page with a partial text layer can still omit image-only content. OCR is unavailable. Password-protected files require an unlocked copy.
+- Quick and Semantic reject a PDF with a textless page, including a partially scanned PDF or a text PDF with a blank page. A page with a partial text layer can still omit image-only content. OCR is unavailable. Password-protected files require an unlocked copy.
 - PDF reading order comes from the extracted text. Multi-column layouts, tables, page headers, and clauses spanning pages can affect Quick’s interpretation. The evidence highlight marks the extracted text on a page.
 - Relevance and completeness are unavailable. Exports include source provenance and cited excerpts. Workspace content lives in the current page.
 

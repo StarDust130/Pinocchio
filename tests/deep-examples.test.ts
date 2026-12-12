@@ -4,15 +4,22 @@ import { describe, expect, it } from "vitest";
 import {
   DEEP_LIMITS,
   INDEX_VERSION,
+  EMBEDDING_DIMENSIONS,
+  EMBEDDING_MODEL,
+  EMBEDDING_PROVIDER,
   evidenceRange,
 } from "../src/deep/contracts";
 import { deepExamples, type Challenge } from "../src/deep/examples";
+import { chunkTerms, indexInput, validVectors } from "../src/deep/retrieval";
 import labels from "../datasets/deep/challenge-labels.json";
 
 type Page = { number: number; text: string };
 type Artifact = {
   version: string;
   fingerprint: string;
+  inputSha256: string;
+  vectorIndexSha256: string;
+  embedding: { provider: string; model: string; dimensions: number };
   pageData: Page[];
   chunks: {
     sourceId: string;
@@ -20,6 +27,7 @@ type Artifact = {
     passageId: string;
     start: number;
     end: number;
+    heading: string;
   }[];
   vectorBytes?: number;
   vectorSha256?: string;
@@ -76,13 +84,20 @@ describe("Deep example artifacts", () => {
           DEEP_LIMITS.chunkBytes,
         );
       }
-      if (index.vectorBytes) {
-        const vectors = read(example.file, "f32");
-        expect(vectors.byteLength).toBe(index.vectorBytes);
-        expect(createHash("sha256").update(vectors).digest("hex")).toBe(
-          index.vectorSha256,
-        );
-      }
+      expect(index.embedding).toEqual({ provider: EMBEDDING_PROVIDER, model: EMBEDDING_MODEL, dimensions: EMBEDDING_DIMENSIONS });
+      const chunks = index.chunks.map(({ page, start, end, sourceId, heading }) => {
+        const source = { sourceId, page, text: index.pageData[page - 1].text };
+        return chunkTerms(evidenceRange(source, start, end), heading);
+      });
+      const vectors = read(example.file, "f32");
+      expect(index.vectorBytes).toBe(chunks.length * EMBEDDING_DIMENSIONS * 4);
+      expect(vectors.byteLength).toBe(index.vectorBytes);
+      expect(createHash("sha256").update(vectors).digest("hex")).toBe(index.vectorSha256);
+      const inputSha256 = createHash("sha256").update(indexInput(chunks)).digest("hex");
+      expect(inputSha256).toBe(index.inputSha256);
+      expect(createHash("sha256").update(inputSha256 + ":" + index.vectorSha256).digest("hex")).toBe(index.vectorIndexSha256);
+      const decoded = Float32Array.from({ length: vectors.length / 4 }, (_, i) => vectors.readFloatLE(i * 4));
+      expect(validVectors(decoded, chunks.length)).toBe(true);
     }
   });
 

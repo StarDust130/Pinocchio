@@ -8,23 +8,28 @@ export const DEEP_LIMITS = {
   combinedPages: 300,
   characters: 600_000,
   fullBytes: 26_000,
+  expandedFullBytes: 48_000,
+  promptBytes: 96_000,
   evidenceBytes: 28_000,
   bodyBytes: 160_000,
   chunks: 1_200,
   chunkBytes: 1_800,
   overlapBytes: 340,
   claims: 32,
+  // Verified against the pinned provider in a live 24-item request.
   batch: 24,
+  embeddingBytes: 2_048,
   queryCount: 16,
   outputTokens: 4_096,
   timeoutMs: 25_000,
 } as const;
 
-export const EMBEDDING_MODEL = "google/text-embedding-005";
+export const EMBEDDING_PROVIDER = "cloudflare";
+export const EMBEDDING_MODEL = "@cf/google/embeddinggemma-2";
 export const EMBEDDING_DIMENSIONS = 768;
 export const JUDGE_MODEL = "google/gemini-2.5-flash-lite";
 export const DEEP_STORAGE_PREFERENCE = "pinocchio-deep-remember";
-export const INDEX_VERSION = "deep-v2:pdfjs-6.5.438:sections-1800-340:google/text-embedding-005:768:f32le";
+export const INDEX_VERSION = `deep-v3:pdfjs-6.5.438:sections-1800-340:retrieval-prefix-v1:${EMBEDDING_PROVIDER}:${EMBEDDING_MODEL}:${EMBEDDING_DIMENSIONS}:f32le`;
 export const byteLength = (text: string) => new TextEncoder().encode(text).length;
 
 const sourceAddress = {
@@ -33,7 +38,7 @@ const sourceAddress = {
 };
 export const sourceSchema = z.strictObject({
   ...sourceAddress,
-  text: z.string().min(1).max(DEEP_LIMITS.fullBytes),
+  text: z.string().min(1).max(DEEP_LIMITS.expandedFullBytes),
 });
 export const evidenceSchema = z.strictObject({
   ...sourceAddress,
@@ -79,7 +84,7 @@ export const deepRequestSchema = z.discriminatedUnion("operation", [
   }),
   z.strictObject({
     operation: z.literal("embed"), consent: z.literal(true),
-    values: z.array(z.string().min(1).max(DEEP_LIMITS.chunkBytes)).min(1).max(DEEP_LIMITS.batch),
+    values: z.array(z.string().min(1).max(DEEP_LIMITS.embeddingBytes)).min(1).max(DEEP_LIMITS.batch),
   }),
 ]);
 export type DeepRequest = z.infer<typeof deepRequestSchema>;

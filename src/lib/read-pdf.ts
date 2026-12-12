@@ -7,13 +7,15 @@ export function configurePdfWorker() {
   ).toString();
 }
 
+type PdfLimits = { referenceLimit: number; pageLimit: number; filePageLimit: number; allowMissingPages?: boolean };
+
 export function readPdf(
   bytes: ArrayBuffer,
   characterLimit: number,
   pageLimit: number,
   signal: AbortSignal,
   progress: (page: number, pages: number) => void,
-  limits = { referenceLimit: 50_000, pageLimit: 50, filePageLimit: 50 },
+  limits: PdfLimits = { referenceLimit: 50_000, pageLimit: 50, filePageLimit: 50 },
 ) {
   configurePdfWorker();
   return extractPdfPages(getDocument({
@@ -29,7 +31,7 @@ export async function extractPdfPages(
   pageLimit: number,
   signal: AbortSignal,
   progress: (page: number, pages: number) => void,
-  limits = { referenceLimit: 50_000, pageLimit: 50, filePageLimit: 50 },
+  limits: PdfLimits = { referenceLimit: 50_000, pageLimit: 50, filePageLimit: 50 },
 ) {
   let cleanup: Promise<void> | undefined;
   const destroy = () => (cleanup ??= task.destroy().catch(() => {}));
@@ -74,12 +76,15 @@ export async function extractPdfPages(
         page.cleanup();
       }
       const text = parts.join("").trimEnd();
-      if (!text.trim()) {
+      if (!text.trim() && !limits.allowMissingPages) {
         throw new Error(
           `Page ${number} has no extractable text. Try a text-based PDF with text on every page. OCR is unavailable.`,
         );
       }
       pages.push({ number, text });
+    }
+    if (!pages.some(({ text }) => text.trim())) {
+      throw new Error("This PDF has no extractable text. OCR is unavailable.");
     }
     return pages;
   } catch (error) {
@@ -91,7 +96,7 @@ export async function extractPdfPages(
     }
     if (
       error instanceof Error &&
-      /^(Combined |Page count |Page \d+ has no)/u.test(error.message)
+      /^(Combined |Page count |Page \d+ has no|This PDF has no)/u.test(error.message)
     )
       throw error;
     throw new Error("This PDF could not be read. Try a valid text-based PDF.");

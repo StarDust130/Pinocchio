@@ -7,7 +7,7 @@ import type {
 } from "../../engine/types.ts";
 
 export function evidenceKind(claim: ClaimResult) {
-  if (claim.verifiedBy === "judge" && claim.unresolved) return undefined;
+  if (claim.verifiedBy === "judge" && claim.unresolved && claim.status !== "insufficient-coverage") return undefined;
   if (claim.verdict === "supported" || claim.verdict === "contradicted") return "proof";
   if (claim.verdict === "uncertain") return "context";
 }
@@ -20,7 +20,10 @@ export function exactExcerpt(sources: readonly SourceText[], evidence: Evidence)
 }
 
 export function claimExcerpts(claim: ClaimResult, sources: readonly SourceText[]) {
-  return evidenceKind(claim) ? claim.evidence.filter((item) => exactExcerpt(sources, item)) : [];
+  const kind = evidenceKind(claim);
+  if (!kind) return [];
+  const excerpts = kind === "context" && claim.verifiedBy === "judge" ? (claim.context ?? claim.evidence) : claim.evidence;
+  return excerpts.filter((item) => exactExcerpt(sources, item));
 }
 
 export const verdicts = {

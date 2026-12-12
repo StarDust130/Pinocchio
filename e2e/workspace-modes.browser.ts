@@ -129,20 +129,20 @@ test("keeps Deep onboarding, private cache choices and text examples inside Deep
     .getByLabel("Upload reference files")
     .setInputFiles(pdf("private-handbook.pdf", privateNote));
   await expect(
-    page.getByRole("button", { name: /private-handbook.pdf.*Ready/ }),
+    page.getByRole("button", { name: /^private-handbook\.pdf.*Text ready/ }),
   ).toBeVisible();
-  await expect.poll(() => savedDocuments(page)).toBe(1);
+  expect(await savedDocuments(page)).toBe(0);
 
   await page.getByRole("button", { name: /Example library/ }).click();
   await page.getByRole("tab", { name: /Text examples/ }).click();
   await page.getByRole("button", { name: "Fully supported" }).click();
   await expect(notes(page)).toHaveValue(new RegExp(privateNote));
   await expect(
-    page.getByRole("button", { name: /private-handbook.pdf.*Ready/ }),
+    page.getByRole("button", { name: /^private-handbook\.pdf.*Text ready/ }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Check claims" }),
-  ).toBeDisabled();
+  const cloudAction = page.getByRole("button", { name: /^(?:Prepare search index|Check claims)$/ });
+  await expect(cloudAction).toBeDisabled();
+  await expect(cloudAction).toHaveAccessibleDescription("Cloud checks are disabled here. You can still explore examples.");
 
   await mode(page, /^Quick/).click();
   await expect(
@@ -152,7 +152,7 @@ test("keeps Deep onboarding, private cache choices and text examples inside Deep
   await mode(page, /^Deep/).click();
   await expect(onboarding).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: /private-handbook.pdf.*Ready/ }),
+    page.getByRole("button", { name: /^private-handbook\.pdf.*Text ready/ }),
   ).toBeVisible();
 
   await page.getByRole("button", { name: "Deep privacy settings" }).click();
@@ -166,7 +166,7 @@ test("keeps Deep onboarding, private cache choices and text examples inside Deep
     .getByLabel("Upload reference files")
     .setInputFiles(pdf("session-only.pdf", "The warehouse opens at 08:00."));
   await expect(
-    page.getByRole("button", { name: /session-only.pdf.*Ready/ }),
+    page.getByRole("button", { name: /^session-only\.pdf.*Text ready/ }),
   ).toBeVisible();
   expect(await savedDocuments(page)).toBe(0);
   await page.reload();

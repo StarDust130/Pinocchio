@@ -12,8 +12,8 @@ const usage: DeepUsage = {
 const signal = new AbortController().signal;
 afterEach(() => vi.unstubAllGlobals());
 
-it("expands insufficient evidence once, preserves the initial offer, and targets only the unresolved statement", async () => {
-  const sources = Array.from({ length: 25 }, (_, index) => ({
+it("expands insufficient evidence once, preserves the initial offer, and rechecks findings against the wider offer", async () => {
+  const sources = Array.from({ length: 45 }, (_, index) => ({
     sourceId: "guide", page: index + 1,
     text: `Passes require approval. Lockers require a ticket. ${`Reference example ${index}. `.repeat(68)}`,
   }));
@@ -27,7 +27,8 @@ it("expands insufficient evidence once, preserves the initial offer, and targets
     const judge: JudgeInput = { answer: data.answer, coverage: "retrieved", evidence: data.evidence, targets: data.targets };
     const { excerpts } = judgmentRequest(judge);
     const citation = (text: string) => [...excerpts].find(([, { evidence }]) => evidence.quote === text)?.[0];
-    const claims = data.targets ? [
+    const claims = requests.length > 1 ? [
+      { id: "s1", verdict: "supported", evidenceIds: [citation("Passes require approval.")], reason: "Original approval rule." },
       { id: "s2", verdict: "supported", evidenceIds: [citation("Lockers require a ticket.")], reason: "Ticket rule." },
     ] : [
       { id: "s1", verdict: "supported", evidenceIds: [citation("Passes require approval.")], reason: "Original approval rule." },
@@ -37,7 +38,7 @@ it("expands insufficient evidence once, preserves the initial offer, and targets
   }));
   const result = await session.run({ sources, answer: "Passes require approval. Lockers require a ticket." }, { signal });
   expect(requests).toHaveLength(2);
-  expect(requests[1].targets).toEqual(["s2"]);
+  expect(requests[1].targets).toBeUndefined();
   expect(requests[1].evidence).toEqual(expect.arrayContaining(requests[0].evidence));
   expect(result?.claims.map(({ reason }) => reason)).toEqual(["Original approval rule.", "Ticket rule."]);
   expect(result?.retrieval.expanded).toBe(true);
@@ -50,7 +51,7 @@ it("prepares custom references separately and reuses their document vectors on w
   vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
     const data = JSON.parse(String(init.body)) as DeepRequest;
     if (data.operation === "embed") {
-      operations.push(data.values[0] === input.answer ? "query embedding" : "document embedding");
+      operations.push(data.values[0] === "task: search result | query: " + input.answer ? "query embedding" : "document embedding");
       return Response.json({
         embeddings: data.values.map(() => [1, ...Array(EMBEDDING_DIMENSIONS - 1).fill(0)]),
         usage,
@@ -98,4 +99,70 @@ it("repairs only missing IDs and retains initial findings", async () => {
   expect(result?.claims.map(({ reason }) => reason)).toEqual(["Annual price verified.", "Senior price verified."]);
   expect(result?.decision).toBe("accept");
   expect(result?.attempts?.map(({ stage }) => stage)).toEqual(["judgment", "repair"]);
+});
+
+it("reconsiders a supported finding when broader evidence reveals an exception", async () => {
+  const sources = Array.from({ length: 25 }, (_, index) => ({
+    sourceId: "guide", page: index + 1,
+    text: index === 24 ? "Trial staff are excluded from locker access." :
+      `Locker access is available to staff. ${`Policy background paragraph ${index}. `.repeat(45)}`,
+  }));
+  const session = new DeepSession("http://127.0.0.1:3000/api/deep");
+  session.useExample(sources, { chunks: prepareChunks(sources) });
+  const operations: string[] = [];
+  const answer = "All staff can access lockers. A locker ticket is required.";
+  vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+    const data = JSON.parse(String(init.body)) as DeepRequest;
+    if (data.operation === "embed") throw new Error("Expected keyword fixture");
+    operations.push(data.operation);
+    const coverage = data.operation === "full" ? "full" : "retrieved";
+    const evidence = data.operation === "full" ? prepareChunks(data.sources, false).map((item) => item.evidence) : data.evidence;
+    const input: JudgeInput = { answer, coverage, evidence, targets: data.targets };
+    const cite = (text: string) => [...judgmentRequest(input).excerpts].find(([, item]) => item.evidence.quote === text)?.[0];
+    return Response.json(summarizeJudgment(input, { claims: [
+      coverage === "full"
+        ? { id: "s1", verdict: "contradicted", evidenceIds: [cite("Trial staff are excluded from locker access.")], reason: "Trial staff cannot access lockers." }
+        : { id: "s1", verdict: "supported", evidenceIds: [cite("Locker access is available to staff.")], reason: "Staff have locker access." },
+      { id: "s2", verdict: "unsupported", evidenceIds: [], reason: "The ticket requirement is absent." },
+    ] }, [usage]));
+  }));
+  const result = await session.run({ sources, answer }, { signal });
+  expect(operations).toEqual(["retrieved", "full"]);
+  expect(result).toMatchObject({ coverage: "full", decision: "reject", decisionExplanation: "Trial staff cannot access lockers." });
+  expect(result?.claims.map(({ verdict }) => verdict)).toEqual(["contradicted", "unsupported"]);
+});
+
+it("resumes only unfinished document batches and keeps fallback explicit", async () => {
+  const sources = Array.from({ length: 50 }, (_, index) => ({
+    sourceId: "guide", page: index + 1,
+    text: `Rule ${index + 1}. ${"Permits require a signature. ".repeat(45)}`,
+  }));
+  const answer = "Permits require a signature.";
+  const input = { sources, answer };
+  const session = new DeepSession("http://127.0.0.1:3000/api/deep");
+  const requests: string[] = [];
+  let interrupt = true;
+  vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+    const request = JSON.parse(String(init.body)) as DeepRequest;
+    if (request.operation === "embed") {
+      requests.push(request.values[0]);
+      if (requests.length === 2 && interrupt)
+        return Response.json({ error: "Workers AI is rate limited.", code: "cloudflare-rate" }, { status: 429 });
+      return Response.json({ embeddings: request.values.map(() => [1, ...Array(EMBEDDING_DIMENSIONS - 1).fill(0)]), usage });
+    }
+    if (request.operation === "full") throw new Error("Expected keyword fallback");
+    const judge: JudgeInput = { answer, coverage: "retrieved", evidence: request.evidence };
+    const id = [...judgmentRequest(judge).excerpts].find(([, { evidence }]) => evidence.quote === answer)?.[0];
+    return Response.json(summarizeJudgment(judge, { claims: [{ id: "s1", verdict: "supported", evidenceIds: [id], reason: "A signature is required." }] }, [usage]));
+  }));
+  await expect(session.run(input, { signal, prepareOnly: true })).rejects.toThrow("rate limited");
+  expect(session.documentStatus("guide")).toBe("Index paused");
+  await expect(session.run(input, { signal })).rejects.toThrow("Prepare the search index");
+  expect(await session.run(input, { signal, keywordOnly: true })).toMatchObject({ retrieval: { strategy: "lexical" }, decision: "review" });
+  expect(requests).toHaveLength(2);
+  interrupt = false;
+  await session.run(input, { signal, prepareOnly: true });
+  expect(requests[2]).toBe(requests[1]);
+  expect(requests.slice(2)).not.toContain(requests[0]);
+  expect(session.documentStatus("guide")).toBe("Hybrid ready");
 });

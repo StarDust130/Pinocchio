@@ -8,7 +8,7 @@ export function pagePdf(pages: string[]): Buffer {
   for (const [index, text] of pages.entries()) {
     const escaped = text.replace(/[()\\]/gu, "\\$&");
     const content = text
-      ? `BT /F1 14 Tf 40 720 Td (${escaped}) Tj ET`
+      ? `BT /F1 14 Tf 16 TL 40 720 Td (${escaped.split("\n").join(") Tj T* (")}) Tj ET`
       : "0 0 50 50 re f";
     objects.push(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + index * 2} 0 R >>`,

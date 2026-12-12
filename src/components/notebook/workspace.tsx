@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   ClipboardPaste,
@@ -26,9 +26,10 @@ import {
   type ReferenceDocument,
 } from "@/lib/documents";
 import { hasCachedSemanticModel, modelBytes } from "@/engine/semantic-model";
-import { byteLength, DEEP_LIMITS, DEEP_STORAGE_PREFERENCE as deepPersistencePreference } from "@/deep/contracts";
+import { DEEP_LIMITS, DEEP_STORAGE_PREFERENCE as deepPersistencePreference } from "@/deep/contracts";
 import { deepExamples, type Challenge } from "@/deep/examples";
 import type { DeepSession, DeepStage } from "@/deep/client";
+import { fullReferenceFits } from "@/deep/judge";
 import {
   createSemanticWorker,
   semanticRequest,
@@ -70,7 +71,7 @@ function DeepActivity({ stage, onCancel }: { stage?: DeepStage; onCancel: () => 
   );
 }
 // Bump this key when what Deep sends or how it is processed changes.
-const deepCloudPreference = "pinocchio-deep-cloud-consent-v2";
+const deepCloudPreference = "pinocchio-deep-cloud-consent-v3";
 
 const deepAvailabilityMessages = {
   checking: "Checking Deep availability…",
@@ -215,7 +216,7 @@ export function Workspace({
   const [evaluating, setEvaluating] = useState(false);
   const [consent, setConsent] = useState(false);
   const [deepConsent, setDeepConsent] = useState<
-    "welcome" | "evaluate" | "review"
+    "welcome" | "evaluate" | "evaluate-keyword" | "review"
   >();
   const [deepDismissed, setDeepDismissed] = useState(false);
   const deepSeed = useRef<AbortController | true | null>(null);
@@ -223,6 +224,7 @@ export function Workspace({
   const [deepState, setDeepState] = useState<DeepAvailability>("checking");
   const [deepLocalUrl, setDeepLocalUrl] = useState<string>();
   const [availabilityAttempt, setAvailabilityAttempt] = useState(0);
+  const [keywordFallback, setKeywordFallback] = useState(false);
   const [deepStage, setDeepStage] = useState<DeepStage>();
   const [persistent, setPersistent] = useState(false);
   const deepSession = useRef<DeepSession | null>(null);
@@ -299,7 +301,7 @@ export function Workspace({
     return (deepSession.current ??= new DeepSession());
   }
 
-  const sources = referenceSources(reference, documents);
+  const sources = useMemo(() => referenceSources(reference, documents), [reference, documents]);
   const referenceLength = textLength(sources);
   const presetSuffix = presetReference && `\n\n${presetReference}`;
   const manualReference =
@@ -314,9 +316,9 @@ export function Workspace({
     (id) => !documents.some((item) => item.id === id),
   );
   const busy = evaluating || !!progress;
-  const prepareDeep = mode === "deep" &&
-    sources.reduce((sum, { text }) => sum + byteLength(text), 0) > DEEP_LIMITS.fullBytes &&
-    (!deepSession.current || deepSession.current.needsPreparation(sources));
+  const fullDeep = useMemo(() => mode === "deep" && fullReferenceFits(sources, answer), [mode, sources, answer]);
+  const prepareDeep = mode === "deep" && !fullDeep &&
+    (!deepSession.current || deepSession.current.needsPreparation(sources, answer));
   const availabilityReason =
     mode === "deep" && deepState !== "ready"
       ? deepAvailabilityMessages[deepState]
@@ -348,6 +350,7 @@ export function Workspace({
 
   function invalidate(change: Partial<NotebookState> = {}, target = mode) {
     revision.current++;
+    setKeywordFallback(false);
     setFlashEvidence(undefined);
     setViewer((current) => current?.citation ? null : current);
     update({ ...clearResults, ...change }, target);
@@ -391,7 +394,7 @@ export function Workspace({
     if (mode === "deep")
       deepSession.current?.retain(["notes", ...documents.map(({ id }) => id)]);
     if (evaluating && mode === "semantic") releaseModel();
-    update({ notice: "Operation cancelled." });
+    update({ notice: evaluating && prepareDeep ? "Preparation paused. Retry to resume completed batches." : "Operation cancelled." });
   }
 
   const syncDeepPrivacy = useEffectEvent((event: StorageEvent) => {
@@ -769,12 +772,12 @@ export function Workspace({
     .filter(({ item }, i, all) => all.findIndex((entry) => entry.item.passageId === item.passageId) === i) ?? [];
   const citationIndex = citations.findIndex(({ item }) => item.passageId === evidence?.passageId);
 
-  async function run(cloudConfirmed = false, remember = persistent) {
+  async function run(cloudConfirmed = false, remember = persistent, keywordOnly = false) {
     if (disabledReason || operation.current) return;
     if (mode === "deep") {
       if (!cloudConfirmed && !readCloudConsent()) {
         setCloudAllowed(false);
-        setDeepConsent("evaluate");
+        setDeepConsent(keywordOnly ? "evaluate-keyword" : "evaluate");
         return;
       }
     }
@@ -800,7 +803,8 @@ export function Workspace({
               {
                 signal: controller.signal,
                 persistent: remember,
-                prepareOnly: prepareDeep,
+                prepareOnly: prepareDeep && !keywordOnly,
+                keywordOnly,
                 stage: (stage) => {
                   if (operation.current === controller) setDeepStage(stage);
                 },
@@ -822,7 +826,7 @@ export function Workspace({
       )
         return;
       if (!result) {
-        update({ notice: "Hybrid ready. You can now check claims." });
+        update({ notice: "Search index ready. You can now check claims." });
         return;
       }
       const duration = evaluationTimestamp() - start;
@@ -874,10 +878,14 @@ export function Workspace({
     } catch (failure) {
       if (operation.current === controller) {
         if (semanticWorker) releaseModel();
+        const canUseKeywords = mode === "deep" && failure instanceof Error &&
+          "keywordFallback" in failure && failure.keywordFallback === true;
+        setKeywordFallback(canUseKeywords);
+        const retry = failure instanceof Error && "retryAfter" in failure ? Number(failure.retryAfter) : 0;
         update({
           error:
             (mode === "deep" || semanticWorker) && failure instanceof Error
-              ? failure.message
+              ? retry > 0 && Number.isFinite(retry) ? `${failure.message} Retry in ${retry} seconds.` : failure.message
               : "Quick could not evaluate these inputs. Check your sources and try again.",
         });
       }
@@ -1107,7 +1115,8 @@ export function Workspace({
             setDeepDismissed(false);
             saveCloudConsent(true);
             setDeepConsent(undefined);
-            if (deepConsent === "evaluate") void run(true, remember);
+            if (deepConsent === "evaluate" || deepConsent === "evaluate-keyword")
+              void run(true, remember, deepConsent === "evaluate-keyword");
           }}
         />
       )}
@@ -1118,6 +1127,11 @@ export function Workspace({
       {error && (
         <div className="workspace-error">
           <p role="alert">{error}</p>
+          {mode === "deep" && keywordFallback && answer.trim() && !disabledReason && (
+            <button className="text-button" type="button" onClick={() => void run(false, persistent, true)}>
+              Check with keyword search
+            </button>
+          )}
           {mode === "semantic" && !modelReady && (
             <div className="semantic-error-actions">
               <button
@@ -1425,7 +1439,7 @@ export function Workspace({
           {mode === "semantic"
             ? "🧠 Semantic checks meaning with a local model in your browser."
             : mode === "deep"
-              ? "🔬 Deep checks claims against your sources through Vercel AI Gateway."
+              ? "🔬 Deep uses Cloudflare for hybrid search and Gemini through Vercel AI Gateway for judgment."
               : "⚡ Quick checks clear facts with fast, deterministic rules."}
         </p>
       </footer>

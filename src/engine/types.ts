@@ -100,6 +100,8 @@ export interface DeepClaimResult extends ClaimFinding {
 
 export interface DeepUsage {
   model: string;
+  provider?: "cloudflare" | "gateway";
+  neurons?: number | null;
   providerRequests: number;
   inputTokens: number | null;
   outputTokens: number | null;
@@ -115,6 +117,7 @@ export interface DeepResult extends ResultSummary {
   mode: "deep";
   claims: DeepClaimResult[];
   decision: "accept" | "reject" | "review";
+  decisionExplanation?: string;
   coverage: "full" | "retrieved";
   promptVersion: string;
   validation: { complete: boolean; issues: string[]; affected: string[] };

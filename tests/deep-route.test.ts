@@ -96,3 +96,19 @@ describe("Deep local availability", () => {
     });
   });
 });
+
+it("keeps Gemini available with Cloudflare settings or missing Workers AI credentials", async () => {
+  localEnv();
+  vi.stubEnv("PINOCCHIO_EMBEDDING_MODEL", "@cf/google/embeddinggemma-2");
+  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", undefined);
+  vi.stubEnv("CLOUDFLARE_API_TOKEN", undefined);
+  expect(await status()).toMatchObject({ available: true, embeddingsAvailable: false });
+  const host = "127.0.0.1:3433";
+  const response = await deepPost(new Request("http://" + host + "/api/deep", {
+    method: "POST",
+    headers: { host, origin: "http://" + host, "content-type": "application/json" },
+    body: JSON.stringify({ operation: "embed", consent: true, values: ["title: none | text: Rule."] }),
+  }));
+  expect(response.status).toBe(503);
+  expect(await response.json()).toMatchObject({ code: "cloudflare-configuration", usage: { providerRequests: 0 } });
+});

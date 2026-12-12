@@ -16,6 +16,7 @@ const dotLeader = /(?:\.\s*){4,}/u;
 const counterTerms = new Set([
   "except", "exception", "excludes", "exempt", "unless", "override", "supersedes", "revised",
   "prohibited", "forbidden", "only", "before", "after", "never", "not", "without",
+  "requires", "prerequisite", "condition", "definition", "means", "defined", "instead", "despite",
 ]);
 function words(text: string) {
   return (text.toLowerCase().match(word) ?? []).filter((term) => !stop.has(term));
@@ -78,18 +79,20 @@ function units(text: string, cap: number, structure = false): { start: number; e
 
 export function chunkTerms(evidence: Evidence, heading: string): Chunk {
   const terms = new Map<string, number>();
-  const tokens = words(embeddingText({ evidence, heading }));
+  const tokens = words(heading + "\n" + searchableText(evidence));
   for (const term of tokens) terms.set(term, (terms.get(term) ?? 0) + 1);
   return { evidence, heading, terms, length: tokens.length };
 }
 
-export function embeddingText({ evidence, heading }: Pick<Chunk, "evidence" | "heading">) {
-  const lines = evidence.quote.split("\n").filter((line) => !dotLeader.test(line));
-  const searchable = lines.join("\n").trim() || evidence.quote;
-  return heading && !evidence.quote.includes(heading) && byteLength(heading + "\n" + searchable) <= DEEP_LIMITS.chunkBytes
-    ? heading + "\n" + searchable
-    : searchable;
+function searchableText(evidence: Evidence) {
+  return evidence.quote.split("\n").filter((line) => !dotLeader.test(line)).join("\n").trim() || evidence.quote;
 }
+
+export function embeddingText({ evidence, heading }: Pick<Chunk, "evidence" | "heading">) {
+  return `title: ${heading || "none"} | text: ${searchableText(evidence)}`;
+}
+
+export const embeddingQuery = (query: string) => `task: search result | query: ${query}`;
 
 /** Canonical ordered input: vector n must correspond to exactly this chunk n. */
 export function indexInput(chunks: readonly Chunk[]) {
@@ -167,7 +170,11 @@ export function isPreparedIndex(index: PreparedIndex, sources: readonly SourceTe
   if (sources.some(({ text }, i) => text.slice(covered.get(i) ?? 0).trim())) return false;
   const vectors = index.vectors;
   if (vectors === undefined) return true;
-  if (!(vectors instanceof Float32Array) || vectors.length !== index.chunks.length * EMBEDDING_DIMENSIONS) return false;
+  return validVectors(vectors, index.chunks.length);
+}
+
+export function validVectors(vectors: unknown, count: number): vectors is Float32Array {
+  if (!(vectors instanceof Float32Array) || vectors.length !== count * EMBEDDING_DIMENSIONS) return false;
   for (let i = 0; i < vectors.length; i += EMBEDDING_DIMENSIONS) {
     let squareNorm = 0;
     for (let j = i; j < i + EMBEDDING_DIMENSIONS; j++) squareNorm += vectors[j] ** 2;
@@ -176,8 +183,8 @@ export function isPreparedIndex(index: PreparedIndex, sources: readonly SourceTe
   return true;
 }
 
-export function provisionalQueries(answer: string) {
-  const parts = passages(answer).map(({ text }) => text).filter(Boolean);
+export function provisionalQueries(answer: string, statements?: readonly { text: string }[]) {
+  const parts = (statements ?? passages(answer)).map(({ text }) => text).filter(Boolean);
   const groups: string[] = [];
   for (const part of parts) {
     const last = groups.at(-1);
@@ -202,12 +209,12 @@ export function provisionalQueries(answer: string) {
 }
 
 export function normalizedVectors(vectors: number[][], expected: number) {
-  if (vectors.length !== expected) throw new Error("Gateway returned an unexpected embedding count.");
+  if (vectors.length !== expected) throw new Error("The embedding provider returned an unexpected embedding count.");
   const array = new Float32Array(expected * EMBEDDING_DIMENSIONS);
   for (const [i, vector] of vectors.entries()) {
     const norm = Math.hypot(...vector);
     if (vector.length !== EMBEDDING_DIMENSIONS || !Number.isFinite(norm) || norm === 0)
-      throw new Error("Gateway returned an invalid embedding.");
+      throw new Error("The embedding provider returned an invalid embedding.");
     for (let j = 0; j < vector.length; j++) array[i * EMBEDDING_DIMENSIONS + j] = vector[j] / norm;
   }
   return array;
@@ -319,5 +326,5 @@ export function rankEvidence(indexes: PreparedIndex[], queries: string[], vector
     budget = DEEP_LIMITS.evidenceBytes;
     select(18, 1);
   }
-  return [...seen.values()];
+  return [...selected].sort((a, b) => a - b).map((index) => entries[index].evidence);
 }

@@ -85,7 +85,7 @@ export async function importDocuments(
         `${file.name} must be a ${deep ? "TXT, Markdown or PDF" : "TXT or PDF"} file.`,
       );
 
-    progress({ name: file.name });
+    progress({ name: file.name, ...(deep && kind === "pdf" ? { stage: "Extracting" } : {}) });
     const bytes = await file.arrayBuffer();
     signal.throwIfAborted();
     if (
@@ -113,7 +113,8 @@ export async function importDocuments(
           (item) =>
             item.fingerprint === fingerprint &&
             item.kind === kind &&
-            item.size === file.size,
+            item.size === file.size &&
+            (deep || kind !== "pdf" || item.pages.every(({ text }) => text.trim())),
         )
       : undefined;
     let pages: ReferenceDocument["pages"];
@@ -133,9 +134,9 @@ export async function importDocuments(
         remaining,
         remainingPages,
         signal,
-        (page, pages) => progress({ name: file.name, page, pages }),
+        (page, pages) => progress({ name: file.name, page, pages, ...(deep ? { stage: "Extracting" } : {}) }),
         deep
-          ? { referenceLimit, pageLimit, filePageLimit: DEEP_LIMITS.pdfPages }
+          ? { referenceLimit, pageLimit, filePageLimit: DEEP_LIMITS.pdfPages, allowMissingPages: true }
           : undefined,
       );
     } else {

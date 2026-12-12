@@ -68,8 +68,6 @@ function DeepSummary({
 }) {
   const { claims, counts, coverage, decision, groundedness } = result;
   const technicalCount = claims.filter(hasTechnicalIssue).length;
-  const incomplete =
-    result.validation?.complete === false || technicalCount > 0;
   const verdictCounts = {
     ...counts,
     uncertain: counts.uncertain - technicalCount,
@@ -79,20 +77,14 @@ function DeepSummary({
     accept: "Accept",
     reject: "Reject",
   }[decision];
-  const reason =
-    decision === "reject"
-      ? "At least one claim conflicts with the reference or lacks proof."
-      : decision === "accept"
-        ? "The supplied reference supports every checked claim."
-        : incomplete
-          ? "The check could not verify every statement. Review the affected claims."
-          : coverage === "retrieved"
-            ? "Deep checked selected passages. Other pages may contain exceptions or conflicting evidence."
-            : "At least one claim needs further review.";
+  const reason = result.decisionExplanation ?? claims.find(({ verdict }) =>
+    verdict === (decision === "accept" ? "supported" : decision === "reject" ? "contradicted" : "uncertain"))?.reason ??
+    result.warnings[0];
   return (
     <section
       id="result-summary"
       className="result-summary deep-summary"
+      data-decision={decision}
       aria-label="Evaluation summary"
     >
       <div className="deep-summary-top">
@@ -128,7 +120,7 @@ function DeepSummary({
         <div className="deep-decision" data-decision={decision}>
           <p className="deep-result-label">Decision</p>
           <h3>{decisionLabel}</h3>
-          <p>{reason}</p>
+          {reason && <p>{reason}</p>}
         </div>
       </div>
       <div className="deep-summary-footer">
@@ -138,8 +130,9 @@ function DeepSummary({
             {groundedness === null ? "N/A" : formatPercent(groundedness)}
           </span>
           <span>
-            {coverage === "retrieved" ? "Selected passages" : "Full reference"}
+            {coverage === "full" ? "Full reference" : result.retrieval.strategy === "full" ? "Partial PDF extraction" : "Selected passages"}
           </span>
+          {result.retrieval.strategy === "lexical" && <span>Keyword search only</span>}
           <span>{(duration / 1000).toFixed(2)} s</span>
         </p>
         <div className="summary-actions">
@@ -739,14 +732,14 @@ export function Findings({
             )}
             {result.retrieval.preparationMs > 0 && (
               <p>
-                Index preparation {Math.round(result.retrieval.preparationMs)}{" "}
+                Last index preparation {Math.round(result.retrieval.preparationMs)}{" "}
                 ms
               </p>
             )}
             {[
               { label: "Evaluation", entries: result.usage },
               {
-                label: "Index preparation",
+                label: "Last index preparation",
                 entries: result.retrieval.preparationUsage,
               },
             ].map(
@@ -764,16 +757,13 @@ export function Findings({
                               : usage.operation === "judge"
                                 ? "Judge · "
                                 : ""}
-                            {usage.providerRequests} Gateway{" "}
-                            {usage.providerRequests === 1
-                              ? "request"
-                              : "requests"}{" "}
-                            · {(usage.durationMs / 1000).toFixed(2)} s ·{" "}
-                            {usage.inputTokens ?? "unknown"} input /{" "}
-                            {usage.outputTokens ?? "unknown"} output tokens ·{" "}
-                            {usage.costUsd === null
-                              ? "cost unknown"
-                              : `$${usage.costUsd.toFixed(6)}`}
+                            {usage.providerRequests} {usage.provider === "cloudflare" ? "Cloudflare" : "Gateway"}{" "}
+                            {usage.providerRequests === 1 ? "request" : "requests"}
+                            {" · "}{(usage.durationMs / 1000).toFixed(2)} s
+                            {" · "}{usage.inputTokens ?? "unknown"} input tokens
+                            {usage.operation !== "embed" && ` · ${usage.outputTokens ?? "unknown"} output tokens`}
+                            {usage.neurons != null && ` · ${usage.neurons.toFixed(4)} Neurons`}
+                            {" · "}{usage.costUsd === null ? "billed cost unavailable" : `$${usage.costUsd.toFixed(6)}`}
                             {usage.errorType
                               ? ` · ${usage.errorType}`
                               : usage.finishReason

@@ -5,12 +5,14 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import {
   DEEP_LIMITS,
   EMBEDDING_DIMENSIONS,
+  EMBEDDING_MODEL,
+  EMBEDDING_PROVIDER,
   INDEX_VERSION,
 } from "../src/deep/contracts.ts";
 import { deepExamples, type Challenge } from "../src/deep/examples.ts";
 import { embeddingText, indexInput, prepareChunks } from "../src/deep/retrieval.ts";
 import { extractPdfPages } from "../src/lib/read-pdf.ts";
-import { embedDeep } from "../src/server/deep-gateway.ts";
+import { embedCloudflare, CloudflareFailure } from "../src/server/deep-cloudflare.ts";
 import type { Verdict } from "../src/engine/types.ts";
 
 const includeEmbeddings = process.argv.includes("--embed");
@@ -187,8 +189,8 @@ if (includeEmbeddings) {
     total + chunks.reduce((bytes, chunk) => bytes + Buffer.byteLength(embeddingText(chunk)), 0), 0);
   const batches = selectedFiles.reduce((total, { chunks }) => total + Math.ceil(chunks.length / DEEP_LIMITS.batch), 0);
   // Estimate conservatively at one token per UTF-8 byte and the published
-  // $0.03/M input-token price for the pinned Vertex model.
-  const estimatedCeilingUsd = payloadBytes * 0.03 / 1_000_000;
+  // $0.0017/M input-token price for the pinned Cloudflare model.
+  const estimatedCeilingUsd = payloadBytes * 0.0017 / 1_000_000;
   if (batches > 24 || estimatedCeilingUsd > 0.03)
     throw new Error("Example indexing exceeds this script’s 24-batch / $0.03 estimated budget.");
   console.log(JSON.stringify({ operation: "index-plan", batches, payloadBytes, estimatedCeilingUsd }));
@@ -198,7 +200,7 @@ if (!indexesOnly) await writeFile(
   JSON.stringify(gold, null, 2) + "\n",
 );
 
-let knownCost = 0;
+let providerRequests = 0;
 for (const { example, base, fingerprint, pageData, chunks } of selectedFiles) {
   const inputSha256 = hash(Buffer.from(indexInput(chunks)));
   const expectedSize =
@@ -226,15 +228,19 @@ for (const { example, base, fingerprint, pageData, chunks } of selectedFiles) {
     let offset = 0;
     let calls = 0;
     let tokens: number | null = 0;
-    let cost: number | null = 0;
+    let neurons: number | null = 0;
     const start = performance.now();
     for (let i = 0; i < chunks.length; i += DEEP_LIMITS.batch) {
-      const { embeddings, usage } = await embedDeep(
+      const { embeddings, usage } = await embedCloudflare(
         chunks.slice(i, i + DEEP_LIMITS.batch).map(embeddingText),
         AbortSignal.timeout(DEEP_LIMITS.timeoutMs),
+        () => {
+          if (providerRequests >= 30) throw new Error("Example indexing reached its 30-request ceiling.");
+          providerRequests++;
+        },
       ).catch((error) => {
         throw new Error(
-          `Gateway embedding preparation failed for ${example.file} (HTTP ${error.status ?? "unknown"}).`,
+          `Cloudflare embedding preparation failed for ${example.file}: ${error instanceof CloudflareFailure ? error.kind + " (HTTP " + error.status + ")" : error.message}.`,
         );
       });
       calls += usage.providerRequests;
@@ -242,10 +248,7 @@ for (const { example, base, fingerprint, pageData, chunks } of selectedFiles) {
         tokens === null || usage.inputTokens === null
           ? null
           : tokens + usage.inputTokens;
-      cost =
-        cost === null || usage.costUsd === null ? null : cost + usage.costUsd;
-      if (usage.costUsd !== null) knownCost += usage.costUsd;
-      if (knownCost >= 0.03) throw new Error("Example indexing reached its $0.03 recorded spend limit.");
+      neurons = neurons === null || usage.neurons == null ? null : neurons + usage.neurons;
       for (const vector of embeddings) {
         const norm = Math.hypot(...vector);
         for (const value of vector) {
@@ -261,13 +264,15 @@ for (const { example, base, fingerprint, pageData, chunks } of selectedFiles) {
         example: example.id,
         calls,
         tokens,
-        cost,
+        neurons,
+        costUsd: null,
         preparationMs: Math.round(performance.now() - start),
       }),
     );
   }
   const index = {
     version: INDEX_VERSION,
+    embedding: { provider: EMBEDDING_PROVIDER, model: EMBEDDING_MODEL, dimensions: EMBEDDING_DIMENSIONS },
     fingerprint,
     pageData,
     inputSha256,
@@ -291,6 +296,6 @@ for (const { example, base, fingerprint, pageData, chunks } of selectedFiles) {
   await writeFile(base + ".index.json", JSON.stringify(index) + "\n");
   if (!indexesOnly) await writeFile(base + ".challenges.json", JSON.stringify(challenges) + "\n");
   console.log(
-    `${example.id} · ${pageData.length} selectable pages · ${chunks.length} chunks · ${vectorSha256 ? "Gateway vectors" : "keyword index"}`,
+    `${example.id} · ${pageData.length} selectable pages · ${chunks.length} chunks · ${vectorSha256 ? "Cloudflare vectors" : "keyword index"}`,
   );
 }

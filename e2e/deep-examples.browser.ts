@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { pagePdf } from "./pdf-fixture";
 import type { Evidence } from "../src/engine/types";
 import { evidenceRange } from "../src/deep/contracts";
 import { judgmentRequest, summarizeJudgment } from "../src/deep/judge";
@@ -378,7 +379,7 @@ test("cancelled Deep checks do not publish stale results", async ({ page }) => {
     releaseFirst = resolve;
   });
   await page.addInitScript(() => {
-    localStorage.setItem("pinocchio-deep-cloud-consent-v2", "accepted");
+    localStorage.setItem("pinocchio-deep-cloud-consent-v3", "accepted");
   });
   await page.route("**/api/deep", async (route) => {
     if (route.request().method() === "GET") {
@@ -436,4 +437,149 @@ test("cancelled Deep checks do not publish stale results", async ({ page }) => {
     page.getByRole("heading", { name: "1 of 1 claims supported" }),
   ).toBeVisible();
   expect(posts).toBe(2);
+});
+
+test("resumes a 50-page custom PDF after reload and offers an explicit keyword fallback", async ({ page }) => {
+  const answer = "The dock permit requires a supervisor signature.";
+  const buffer = pagePdf(Array.from({ length: 50 }, (_, i) =>
+    [i === 24 ? answer : `Yard archive page ${i + 1}.`,
+      ...Array.from({ length: 18 }, (_, j) => `Record ${i + 1}-${j + 1} lists a cable and jack for the site.`),
+    ].join("\n")));
+  const preparedBatches: string[] = [];
+  let queryBatches = 0;
+  let fail = true;
+  await page.route("**/api/deep", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ json: { available: true } });
+      return;
+    }
+    const request = route.request().postDataJSON();
+    if (request.operation === "embed") {
+      if (request.values[0].startsWith("title: ")) {
+        preparedBatches.push(request.values[0]);
+        if (fail && preparedBatches.length === 2) {
+          await route.fulfill({ status: 429, headers: { "Retry-After": "15" }, json: {
+            error: "Cloudflare Workers AI is rate limited.", code: "cloudflare-rate",
+          } });
+          return;
+        }
+      } else {
+        expect(request.values[0]).toBe("task: search result | query: " + answer);
+        queryBatches++;
+      }
+      await route.fulfill({ json: {
+        embeddings: request.values.map(() => Array.from({ length: 768 }, (_, i) => Number(i === 0))),
+        usage: { model: "mock embedding", providerRequests: 1, inputTokens: 10, outputTokens: null, costUsd: null, durationMs: 0 },
+      } });
+      return;
+    }
+    expect(request.operation).toBe("retrieved");
+    const input = { answer, coverage: "retrieved" as const, evidence: request.evidence as Evidence[] };
+    const proof = [...judgmentRequest(input).excerpts].find(([, { evidence }]) => evidence.quote === answer);
+    expect(proof?.[1].evidence.page).toBe(25);
+    await route.fulfill({ json: summarizeJudgment(input, { claims: [
+      { id: "s1", verdict: "supported", evidenceIds: [proof![0]], reason: "A supervisor signature is required for the dock permit." },
+    ] }, []) });
+  });
+  async function attach() {
+    await openDeep(page);
+    const consent = page.getByRole("dialog");
+    if (await consent.isVisible()) {
+      await consent.getByRole("checkbox").check();
+      await consent.getByRole("button", { name: /Agree & continue/ }).click();
+    }
+    await expect(page.getByRole("list", { name: "Attached sources" }).getByRole("listitem")).toHaveCount(1);
+    await page.getByRole("button", { name: "Reset", exact: true }).click();
+    await page.getByLabel("Upload reference files").setInputFiles({ name: "yard.pdf", mimeType: "application/pdf", buffer });
+    await expect(page.getByRole("list", { name: "Attached sources" })).toContainText("yard.pdf");
+    await page.getByRole("textbox", { name: "AI answer" }).fill(answer);
+  }
+  await page.goto("/");
+  await attach();
+  await page.getByRole("button", { name: "Prepare search index" }).click();
+  await expect(page.locator(".workspace-error").getByRole("alert")).toContainText("Retry in 15 seconds");
+  await expect(page.getByRole("button", { name: /yard.pdf.*Index paused/ })).toBeVisible();
+  await page.getByRole("button", { name: "Check with keyword search" }).click();
+  await expect(page.getByText("Keyword search only", { exact: true })).toBeVisible();
+  expect(queryBatches).toBe(0);
+  expect(preparedBatches).toHaveLength(2);
+
+  await page.reload();
+  await attach();
+  fail = false;
+  await page.getByRole("button", { name: "Prepare search index" }).click();
+  await expect(page.getByRole("button", { name: /yard.pdf.*Hybrid ready/ })).toBeVisible();
+  expect(preparedBatches[2]).toBe(preparedBatches[1]);
+  expect(preparedBatches.slice(2)).not.toContain(preparedBatches[0]);
+  await page.getByRole("button", { name: "Check claims" }).click();
+  await expect(page.getByText("Selected passages", { exact: true })).toBeVisible();
+  await expect(page.getByText("Keyword search only", { exact: true })).toHaveCount(0);
+  expect(queryBatches).toBe(1);
+
+  // A damaged cached vector must force preparation again.
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open("pinocchio-deep-index-v1");
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const transaction = db.transaction("indexes", "readwrite");
+      const cursor = transaction.objectStore("indexes").openCursor();
+      cursor.onsuccess = () => {
+        const row = cursor.result;
+        if (!row) return reject(new Error("The expected custom index was not cached."));
+        const entry = row.value;
+        entry.index.vectors[0] = 0;
+        row.update(entry);
+      };
+      transaction.onerror = () => reject(transaction.error);
+      transaction.oncomplete = () => { db.close(); resolve(); };
+    };
+  }));
+  const beforeCorruption = preparedBatches.length;
+  await page.reload();
+  await attach();
+  await page.getByRole("button", { name: "Prepare search index" }).click();
+  await expect(page.getByRole("button", { name: /yard.pdf.*Hybrid ready/ })).toBeVisible();
+  expect(preparedBatches[beforeCorruption]).toBe(preparedBatches[0]);
+
+  await page.getByRole("button", { name: "Deep privacy settings" }).click();
+  await page.getByRole("button", { name: "Clear saved documents" }).click();
+  await expect(page.getByRole("checkbox", { name: /Remember my documents/ })).not.toBeChecked();
+});
+
+test("keeps textless pages addressable in Deep while reporting partial coverage", async ({ page }) => {
+  const answer = "Lock the south entrance during a drill.";
+  await page.addInitScript(() => localStorage.setItem("pinocchio-deep-cloud-consent-v3", "accepted"));
+  const posted: unknown[] = [];
+  await page.route("**/api/deep", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ json: { available: true } });
+      return;
+    }
+    const request = route.request().postDataJSON();
+    posted.push(request);
+    expect(request).toMatchObject({ operation: "full", partialReference: true, sources: [{ page: 2 }] });
+    const source = request.sources[0];
+    const input = { answer, coverage: "retrieved" as const, evidence: [evidenceRange(source, 0, source.text.length)] };
+    await route.fulfill({ json: summarizeJudgment(input, { claims: [
+      { id: "s1", verdict: "supported", evidenceIds: ["e1"], reason: "The south entrance must be locked during drills." },
+    ] }, []) });
+  });
+  await page.goto("/");
+  await openDeep(page);
+  await expect(page.getByRole("list", { name: "Attached sources" }).getByRole("listitem")).toHaveCount(1);
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  const upload = page.getByLabel("Upload reference files");
+  await upload.setInputFiles({ name: "scan.pdf", mimeType: "application/pdf", buffer: pagePdf(["", ""]) });
+  await expect(page.locator(".workspace-error").getByRole("alert")).toContainText("no extractable text");
+  await upload.setInputFiles({ name: "broken.pdf", mimeType: "application/pdf", buffer: Buffer.from("broken") });
+  await expect(page.locator(".workspace-error").getByRole("alert")).toContainText("could not be read");
+  await upload.setInputFiles({ name: "part-scan.pdf", mimeType: "application/pdf", buffer: pagePdf(["", answer + "\nDrill records must be documented each month."]) });
+  await expect(page.getByRole("button", { name: /^part-scan\.pdf/ })).toBeVisible();
+  await page.getByRole("textbox", { name: "AI answer" }).fill(answer);
+  await page.getByRole("button", { name: "Check claims" }).click();
+  await expect(page.getByRole("heading", { name: "Review required" })).toBeVisible();
+  await page.getByText("Run details", { exact: false }).click();
+  await expect(page.getByText(/1 PDF page\(s\) contain very little extractable text/)).toBeVisible();
+  expect(posted).toHaveLength(1);
 });

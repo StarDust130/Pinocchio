@@ -46,23 +46,23 @@ const modes = [
     id: "deep",
     name: "Deep",
     icon: "🔬",
-    status: "Upcoming",
+    status: "Local preview",
     intro:
-      "Designed to investigate harder claims where several passages may matter.",
+      "Investigate harder claims where several passages may matter.",
     steps: [
-      "Check the claim locally",
-      "Send relevant text with consent",
-      "Check the returned quotes",
+      "Read small references in full or search a prepared index",
+      "Check the claims with Gemini after cloud consent",
+      "Verify returned quotes against the source",
     ],
     use: "Review a claim that depends on an exception or detail from another section.",
     limit:
       "Missing passages or a mistaken model judgment can still leave the claim unresolved.",
     privacy:
-      "The planned hosted check would send the claim and selected passages to a provider with your consent. Hosted calls may cost money, and pricing is undecided.",
+      "With consent, Gemini via Vercel AI Gateway receives the answer and source text. For hybrid search, Cloudflare Workers AI receives document chunks and answer-derived queries. Optional index storage stays in your browser.",
     source: "Weekend parking is free. Event-day parking costs $10.",
     answer: "Parking is free every weekend, even on event days.",
     output:
-      "Example of the intended result: Doesn’t match, with the event-day exception as evidence.",
+      "Doesn’t match. Event-day parking costs $10.",
   },
 ] as const;
 

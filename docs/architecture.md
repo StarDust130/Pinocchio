@@ -33,11 +33,13 @@ The runner matches spans, checks evidence provenance, and records metrics and fa
 
 ## Deep local evaluation
 
-Deep assigns statement and evidence IDs in application code. The judge returns judgments by ID. The local validator checks each judgment independently and binds exact citation ranges back to the original source. A bounded follow-up can repair missing or invalid findings without replacing valid rows. Citation checks reject some mismatches and do not independently prove entailment.
+Deep assigns stable statement and source-range IDs. The Gemini 2.5 Flash-Lite request uses a compact structured-output schema and treats the answer and sources as data. The validator checks each row independently, including exact citation ranges, obvious reversed workflow steps, and literal elapsed-time equivalence. The browser also checks every returned citation against its original source. TypeScript determines Accept, Reject, or Review required and builds the explanation from final claim reasons if the model summary is inconsistent.
 
-The browser prepares custom PDF, TXT and Markdown references. Small inputs use full extracted text. Large inputs use browser-local keyword search with hybrid ranking where vectors are available. Custom vectors are prepared in a separate explicit action, reused for warm checks, and saved to IndexedDB only with permission. Retrieved-only results can show supported statements and still require operational review. A sparse custom PDF page also blocks full-coverage acceptance.
+The browser sends complete extracted text for references within the 26,000-byte initial budget and the 96,000-byte serialized prompt cap. For larger references, a local worker builds and searches structure-aware chunks using BM25, semantic ranks, and neighboring passages. Cloudflare Workers AI embeds documents and queries in batches of up to 24. The model, dimensions, retrieval prefixes, chunking version and source fingerprint bind stored vectors to their text. WAWM, Academy and Assure ship with validated indexes and load them on demand. Custom references reuse session indexes and can checkpoint completed batches in IndexedDB with permission.
 
-The loopback-only Gateway route meters requests and returns available usage. Browser cloud consent and optional index persistence remain separate. Keep public inference closed until verified platform abuse and spending controls are in place.
+Deep can recheck invalid rows once or expand the evidence for unresolved claims. When more evidence is available, the follow-up rechecks all findings. For references within 48,000 bytes that also fit the serialized cap, the follow-up can use full extracted text. Retrieved-only findings and partial PDF extraction require review unless there is a validated contradiction. Keyword fallback is user-initiated.
+
+The loopback-only route meters provider calls and applies per-request and per-process limits. Cloudflare handles embeddings directly, and Vercel AI Gateway handles judgment. The browser reports the provider, latency, reported input and output tokens, and any available billed cost or Cloudflare Neurons. Keep public inference closed until durable abuse and spending controls are in place.
 
 ## Later phases
 

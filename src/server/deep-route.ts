@@ -1,7 +1,8 @@
 import { byteLength, DEEP_LIMITS, deepRequestSchema, passageId } from "../deep/contracts.ts";
-import { judgmentRequest, statements, summarizeJudgment, SYSTEM_PROMPT } from "../deep/judge.ts";
+import { judgmentFits, judgmentRequest, serializeJudgment, statements, summarizeJudgment } from "../deep/judge.ts";
 import { prepareChunks } from "../deep/retrieval.ts";
-import { embedDeep, GatewayFailure, gatewayConfigured, judgeDeep } from "./deep-gateway.ts";
+import { GatewayFailure, gatewayConfigured, judgeDeep } from "./deep-gateway.ts";
+import { CloudflareFailure, cloudflareConfigured, embedCloudflare } from "./deep-cloudflare.ts";
 
 let active = false;
 const recent: number[] = [];
@@ -31,7 +32,7 @@ export function deepStatus(request: Request) {
   if (!port) return response({ available: false, state: process.env.NODE_ENV === "development" && !process.env.VERCEL ? "local-disabled" : "disabled" });
   if (!isLocalHost(request.headers.get("host"), port)) return response({ available: false, state: "local-address", localUrl: `http://127.0.0.1:${port}` });
   const available = gatewayConfigured();
-  return response({ available, state: available ? "ready" : "configuration" });
+  return response({ available, state: available ? "ready" : "configuration", embeddingsAvailable: cloudflareConfigured() });
 }
 
 async function readBody(request: Request, signal: AbortSignal): Promise<unknown> {
@@ -85,6 +86,20 @@ function developmentDiagnostic(error: GatewayFailure) {
   };
 }
 
+function providerLimit() {
+  if (total >= 160) return { error: "The local Deep spending guard reached its request limit. Check provider usage before restarting." };
+  const now = Date.now();
+  while (recent.length && now - recent[0] >= 60_000) recent.shift();
+  if (recent.length >= 48) return {
+    error: "Deep reached its local request limit. Wait and retry to resume preparation.",
+    retryAfter: Math.ceil((60_000 - (now - recent[0])) / 1000),
+  };
+}
+
+class LocalLimit extends Error {
+  constructor(readonly limit: NonNullable<ReturnType<typeof providerLimit>>) { super(limit.error); }
+}
+
 export async function deepPost(request: Request) {
   const port = localPort();
   if (!port) return response({ error: "Deep cloud inference is disabled. Use the restricted local setup to test it." }, 403);
@@ -92,17 +107,10 @@ export async function deepPost(request: Request) {
   if (!isLocalHost(host, port) || request.headers.get("origin") !== `http://${host}`) {
     return response({ error: "Deep accepts requests from the local Playground only." }, 403);
   }
-  if (!gatewayConfigured()) return response({ error: "Set the server-side Gateway key and allowlisted models." }, 503);
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return response({ error: "Send JSON." }, 415);
   if (Number(request.headers.get("content-length")) > DEEP_LIMITS.bodyBytes)
     return response({ error: "Request exceeds the size limit." }, 413);
-  if (active) return response({ error: "Deep is busy. Wait for the current request to finish." }, 429, 2);
-  if (total >= 160) return response({ error: "The local Deep spending guard reached its request limit. Check Gateway usage before restarting." }, 429);
-  const now = Date.now();
-  while (recent.length && now - recent[0] >= 60_000) recent.shift();
-  if (recent.length >= 48) return response({ error: "Deep reached its local request limit. Try again shortly." }, 429,
-    Math.ceil((60_000 - (now - recent[0])) / 1000));
-
+  if (active) return response({ error: "Deep is busy. Wait for the current request to finish.", code: "local-busy" }, 429, 2);
   const timeout = AbortSignal.timeout(DEEP_LIMITS.timeoutMs);
   const signal = AbortSignal.any([request.signal, timeout]);
   active = true;
@@ -119,15 +127,17 @@ export async function deepPost(request: Request) {
     const data = input.data;
     function reserve() {
       signal.throwIfAborted();
+      const limit = providerLimit();
+      if (limit) throw new LocalLimit(limit);
       total++;
       recent.push(Date.now());
     }
     if (data.operation === "embed") {
-      if (data.values.some((value) => !value.trim() || byteLength(value) > DEEP_LIMITS.chunkBytes))
+      if (data.values.some((value) => !value.trim() || byteLength(value) > DEEP_LIMITS.embeddingBytes))
         return response({ error: "One or more embedding inputs exceed the supported size." }, 400);
-      reserve();
-      return response(await embedDeep(data.values, signal));
+      return response(await embedCloudflare(data.values, signal, reserve));
     }
+    if (!gatewayConfigured()) return response({ error: "Set the server-side Gateway key and allowlisted judge model." }, 503);
     const requested = statements(data.answer, data.atomic);
     if (requested.length > DEEP_LIMITS.claims)
       return response({ error: "This answer exceeds Deep’s 32-statement limit. Split it into smaller answers." }, 400);
@@ -136,7 +146,7 @@ export async function deepPost(request: Request) {
     const addresses = new Set<string>();
     if (data.operation === "full") {
       if (!data.sources.some(({ text }) => text.trim()) ||
-        data.sources.reduce((sum, { text }) => sum + byteLength(text), 0) > DEEP_LIMITS.fullBytes)
+        data.sources.reduce((sum, { text }) => sum + byteLength(text), 0) > DEEP_LIMITS.expandedFullBytes)
         return response({ error: "This reference requires indexed retrieval." }, 400);
       for (const source of data.sources) {
         const address = JSON.stringify([source.sourceId, source.page ?? null]);
@@ -169,21 +179,29 @@ export async function deepPost(request: Request) {
         ({ id, verdict: "unsupported", evidenceIds: [], reason: "The search found no evidence for this statement." }));
       return response(summarizeJudgment(judgeInput, { claims }, []));
     }
-    const prompt = JSON.stringify(judgmentRequest(judgeInput).prompt);
-    if (byteLength(prompt) + byteLength(SYSTEM_PROMPT) > 96_000)
+    const prompt = serializeJudgment(judgeInput);
+    if (!judgmentFits(prompt))
       return response({ error: "The serialized evidence exceeds Deep’s prompt budget. Shorten the reference." }, 400);
     reserve();
     const { output, usage } = await judgeDeep(prompt, signal);
     return response(summarizeJudgment(judgeInput, output, [usage]));
   } catch (error) {
     if (signal.aborted) return response({ error: timeout.aborted ? "Deep timed out. Try a smaller evaluation." : "Deep was cancelled." }, timeout.aborted ? 504 : 499);
+    if (error instanceof LocalLimit) return response({ error: error.message, code: "local-throttle" }, 429, error.limit.retryAfter);
+    if (error instanceof CloudflareFailure) {
+      const status = error.kind === "quota" || error.kind === "rate" ? 429 :
+        error.kind === "configuration" || error.kind === "authentication" ? 503 :
+        error.kind === "timeout" ? 504 : error.status === 400 ? 400 : 502;
+      return response({ error: error.message, code: `cloudflare-${error.kind}`, provider: "cloudflare",
+        upstreamStatus: error.status, usage: error.usage }, status, error.retryAfter);
+    }
     if (error instanceof GatewayFailure) {
       const message = error.status === 429 ? "Gateway rate limit reached. Try again later."
         : error.status === 402 ? "The Gateway spending limit or credit balance blocked this request."
         : error.status === 401 ? "Vercel AI Gateway rejected the API key (401). Check the key in .env.local and restart the server."
         : error.status === 403 ? `Vercel AI Gateway refused access to ${error.usage.model} (403). Check your Gateway team’s model access and available credits.`
         : "Gateway could not complete the request. Try again later.";
-      return response({ error: message, usage: error.usage, gatewayStatus: error.status, ...(process.env.NODE_ENV === "development" ? { diagnostic: developmentDiagnostic(error) } : {}) }, error.status === 429 ? 429 : 502, error.status === 429 ? 30 : undefined);
+      return response({ error: message, usage: error.usage, gatewayStatus: error.status, provider: "gateway", ...(process.env.NODE_ENV === "development" ? { diagnostic: developmentDiagnostic(error) } : {}) }, error.status === 429 ? 429 : 502, error.status === 429 ? 30 : undefined);
     }
     return response({ error: "Deep could not validate the evaluation. Try a shorter answer." }, 422);
   } finally {

@@ -71,18 +71,18 @@ See [Benchmark Lab](benchmark.md) for methodology, actual measurements, limitati
 
 ## 🔬 Phase 4 — Deep mode and decision policy
 
-Phase 4 local implementation is in place. Deep uses the Vercel AI Gateway with stable statement and citation IDs, validated evidence, local and hybrid retrieval where vectors are available, explicit custom-index preparation, optional browser caching, and separate accept/reject/review decisions. Current PDFs and cross-document challenges remain available. Public inference and independent accuracy claims remain gated.
+Deep selects full-context judgment for small inputs and hybrid search for larger references. Gemini Flash-Lite runs through Vercel AI Gateway, and Cloudflare Workers AI provides embeddings directly. Custom indexes can resume from saved batches. WAWM, Academy and Assure have validated Cloudflare index artifacts. Public inference remains closed.
 
 **Learn:** Specialized decision APIs, LLM judges, structured outputs, cost and failure handling.
 
-- ✅ Server-only Next.js route and Vercel AI Gateway adapter using the pinned, tested Gemini Flash Lite and embedding models.
+- ✅ Server-only Next.js route with Gemini Flash-Lite judgment and a separate Cloudflare EmbeddingGemma 2 adapter.
 - ✅ Treat source and answer text as untrusted. The judge returns application-assigned statement and evidence IDs, with per-finding local validation.
 - ✅ Validate citations against original source ranges, enforce input bounds, and distinguish invalid or missing judgments from evidence uncertainty.
-- ✅ Keep verdicts separate from accept/reject/review. Incomplete and retrieved-only evaluations require review.
+- ✅ Give contextual Accept, Reject or Review required explanations derived from the final findings. A validated contradiction can justify rejection even with selected passages.
 - ✅ Require cloud consent, keep credentials server-side, bound requests and time, and report available model usage. Public hosted inference remains disabled pending durable abuse and spending safeguards.
-- ✅ Run the local Deep example and browser flows without triggering paid calls when opening saved reports.
+- ✅ Verify all three example artifacts, run the three live example checks and check unfamiliar 3-page and 100-page synthetic PDFs. The 100-page example left one elapsed-time claim unresolved.
 
-**Phase 4 complete for restricted local evaluation.** Independent human-reviewed accuracy results, full vector preparation for every built-in PDF, and public production safeguards are still pending.
+**Restricted local evaluation is available.** Independent human-reviewed accuracy and public production safeguards remain pending. A single Academy comparison gave no accuracy gain over Flash-Lite plus repair. Secondary models stay outside the runtime path.
 
 **Explain it yourself:** When is `liquid/d1.3-ultra` preferable to a generative judge? When would we escalate? Why are probabilities not guarantees? How do Vercel Functions protect the key?
 

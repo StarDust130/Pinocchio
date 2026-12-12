@@ -1,19 +1,26 @@
 import type { DeepResult, DeepUsage, EvaluationInput, Evidence, SourceText } from "../engine/types";
 import { INPUT_LIMITS } from "../engine/evaluate";
-import { statements, summarizeClaims } from "./judge";
+import { fullReferenceFits, judgmentFits, serializeJudgment, statements, summarizeClaims } from "./judge";
 import {
-  byteLength, DEEP_LIMITS, EMBEDDING_DIMENSIONS, INDEX_VERSION, passageId, validEvidence, type DeepRequest,
+  DEEP_LIMITS, EMBEDDING_DIMENSIONS, INDEX_VERSION, passageId, validEvidence, type DeepRequest,
 } from "./contracts";
 import {
-  embeddingText, isPreparedIndex, normalizedVectors, prepareChunks, provisionalQueries, rankEvidence, type Chunk, type PreparedIndex,
+  embeddingQuery, embeddingText, isPreparedIndex, normalizedVectors, prepareChunks, provisionalQueries, rankEvidence, validVectors, type Chunk, type PreparedIndex,
 } from "./retrieval";
+import type { SavedIndex } from "./cache";
 import type { DeepWork } from "./deep.worker";
 
 export type DeepStage = "Preparing sections…" | `Preparing search index · page chunks ${number}/${number}` |
-  "Finding evidence…" | "Checking claims…" | "Repairing incomplete judgments…" | "Expanding evidence search…" | "Validating results…";
+  "Finding evidence…" | "Checking claims…" | "Double-checking findings…" | "Expanding evidence search…" | "Validating results…";
 
 export class DeepRequestError extends Error {
-  constructor(message: string, readonly status: number, readonly usage?: DeepUsage) { super(message); }
+  constructor(message: string, readonly status: number, readonly usage?: DeepUsage,
+    readonly code?: string, readonly retryAfter?: string | null) { super(message); }
+
+  get keywordFallback() {
+    return ["cloudflare-configuration", "cloudflare-authentication", "cloudflare-quota", "cloudflare-rate",
+      "cloudflare-temporary", "cloudflare-timeout", "cloudflare-malformed"].includes(this.code ?? "");
+  }
 }
 
 async function post<T>(endpoint: string, request: DeepRequest, signal: AbortSignal): Promise<T> {
@@ -23,8 +30,10 @@ async function post<T>(endpoint: string, request: DeepRequest, signal: AbortSign
     method: "POST", headers, redirect: "error",
     body: JSON.stringify(request), signal, cache: "no-store",
   });
-  const data = await response.json();
-  if (!response.ok) throw new DeepRequestError(data.error ?? "Deep failed. Try again.", response.status, data.usage);
+  const data = await response.json().catch(() => null);
+  signal.throwIfAborted();
+  if (!response.ok || !data) throw new DeepRequestError(data?.error ?? "Deep could not read the server response. Try again.",
+    response.status, data?.usage, data?.code, response.headers.get("Retry-After"));
   return data as T;
 }
 
@@ -63,7 +72,7 @@ const sameSources = (a: readonly SourceText[], b: readonly SourceText[]) =>
   a.length === b.length && a.every((source, i) =>
     source.sourceId === b[i].sourceId && source.page === b[i].page && source.text === b[i].text);
 
-function readdress(index: PreparedIndex, sourceId: string): PreparedIndex {
+function readdress(index: SavedIndex, sourceId: string): SavedIndex {
   return { ...index, chunks: index.chunks.map((chunk) => {
     const evidence = { ...chunk.evidence, sourceId };
     evidence.passageId = passageId(evidence, evidence.start, evidence.end);
@@ -89,6 +98,7 @@ type Prepared = { key: string; sources: SourceText[]; index: PreparedIndex; exam
 export class DeepSession {
   private prepared = new Map<string, Prepared>();
   private busy = false;
+  private lastPreparation?: { sources: readonly SourceText[]; usage: DeepUsage[]; durationMs: number };
 
   constructor(private readonly endpoint = "/api/deep") {}
 
@@ -102,10 +112,12 @@ export class DeepSession {
 
   retain(ids: string[]) {
     for (const id of this.prepared.keys()) if (!ids.includes(id)) this.prepared.delete(id);
+    if (this.lastPreparation?.sources.some(({ sourceId }) => !ids.includes(sourceId))) this.lastPreparation = undefined;
   }
 
   reset() {
     this.prepared.clear();
+    this.lastPreparation = undefined;
   }
 
   useExample(sources: SourceText[], index: PreparedIndex) {
@@ -118,25 +130,39 @@ export class DeepSession {
     const existing = this.prepared.get(id);
     if (existing && sameSources(existing.sources, sources)) return existing;
     const key = await fingerprint(sources);
-    let index;
-    if (persistent) {
+    let index: PreparedIndex | undefined;
+    let pending: Prepared["pending"];
+    const reusable = [...this.prepared.values()].find((entry) => entry.key === key && entry.index.vectors);
+    if (reusable) index = readdress(reusable.index, id);
+    if (!index && persistent) {
       const cached = await import("./cache").then(({ readIndex }) => readIndex(key)).catch(() => undefined);
       if (cached) {
         const addressed = readdress(cached, id);
-        if (isPreparedIndex(addressed, sources)) index = addressed;
+        if (addressed.completed === undefined) {
+          if (isPreparedIndex(addressed, sources) && addressed.vectors) index = addressed;
+        } else {
+          const { completed, vectors, chunks } = addressed;
+          if (Number.isInteger(completed) && completed > 0 && completed < chunks.length &&
+              completed % DEEP_LIMITS.batch === 0 && validVectors(vectors, completed) && isPreparedIndex({ chunks }, sources)) {
+            index = { chunks };
+            const buffer = new Float32Array(chunks.length * EMBEDDING_DIMENSIONS);
+            buffer.set(vectors);
+            pending = { vectors: buffer, completed };
+          }
+        }
       }
     }
     if (!index) {
       index = { chunks: await work<Chunk[]>({ type: "prepare", sources }, signal) };
     }
     signal.throwIfAborted();
-    const entry = { key, sources, index, example: false };
+    const entry: Prepared = { key, sources, index, example: false, pending };
     this.prepared.set(id, entry);
     return entry;
   }
 
-  needsPreparation(sources: readonly SourceText[]) {
-    if (sources.reduce((sum, { text }) => sum + byteLength(text), 0) <= DEEP_LIMITS.fullBytes) return false;
+  needsPreparation(sources: readonly SourceText[], answer = "", atomic?: true) {
+    if (fullReferenceFits(sources, answer, atomic)) return false;
     const groups = new Map<string, SourceText[]>();
     for (const source of sources) {
       const group = groups.get(source.sourceId) ?? [];
@@ -150,7 +176,7 @@ export class DeepSession {
   }
 
   async run(input: EvaluationInput, options: {
-    signal: AbortSignal; persistent?: boolean; prepareOnly?: boolean;
+    signal: AbortSignal; persistent?: boolean; prepareOnly?: boolean; keywordOnly?: boolean;
     stage?: (stage: DeepStage) => void; onPreparationUsage?: (usage: DeepUsage) => void;
   }): Promise<DeepResult | null> {
     if (this.busy) {
@@ -177,8 +203,8 @@ export class DeepSession {
     return execute();
   }
 
-  private async evaluate(input: EvaluationInput, { signal, persistent = false, prepareOnly = false, stage, onPreparationUsage }: {
-    signal: AbortSignal; persistent?: boolean; prepareOnly?: boolean;
+  private async evaluate(input: EvaluationInput, { signal, persistent = false, prepareOnly = false, keywordOnly = false, stage, onPreparationUsage }: {
+    signal: AbortSignal; persistent?: boolean; prepareOnly?: boolean; keywordOnly?: boolean;
     stage?: (stage: DeepStage) => void; onPreparationUsage?: (usage: DeepUsage) => void;
   }) {
     const sources = input.sources ?? [{ sourceId: "reference", text: input.reference }];
@@ -201,13 +227,13 @@ export class DeepSession {
     }
     if (groups.size > DEEP_LIMITS.documents + 1 || sources.filter(({ page }) => page !== undefined).length > DEEP_LIMITS.combinedPages)
       throw new Error("Deep supports five active documents and 300 combined PDF pages.");
-    const full = sources.reduce((sum, { text }) => sum + byteLength(text), 0) <= DEEP_LIMITS.fullBytes;
+    const full = fullReferenceFits(sources, answer, atomic);
     const sparsePages = sources.filter(({ extraction }) => extraction === "sparse").length;
     if (full && prepareOnly) return null;
-    if (!prepareOnly && this.needsPreparation(sources)) throw new Error("Prepare the search index before checking claims.");
+    if (!prepareOnly && !keywordOnly && this.needsPreparation(sources, answer, atomic)) throw new Error("Prepare the search index before checking claims.");
     const preparationUsage: DeepUsage[] = [];
     const usage: DeepUsage[] = [];
-    let preparationMs = 0;
+    const prior = this.lastPreparation && sameSources(this.lastPreparation.sources, sources) ? this.lastPreparation : undefined;
     let offer: Evidence[] = [];
     let expanded = false;
     let queries: string[] = [];
@@ -217,6 +243,8 @@ export class DeepSession {
     const indexes: PreparedIndex[] = [];
     let vectors: Float32Array | undefined;
     const base = { answer, atomic, consent: true as const };
+    const fullRequest: DeepRequest = { ...base, operation: "full", partialReference: sparsePages ? true : undefined,
+      sources: sources.filter(({ text }) => text.trim()).map(({ sourceId, page, text }) => ({ sourceId, page, text })) };
     if (!full) {
       const started = performance.now();
       const generation = persistent && prepareOnly ? await import("./cache").then(({ cacheGeneration }) =>
@@ -230,122 +258,134 @@ export class DeepSession {
       if (entries.reduce((count, { index }) => count + index.chunks.length, 0) > DEEP_LIMITS.chunks)
         throw new Error("The combined reference exceeds Deep’s search index limit.");
       for (const entry of entries) {
-        if (!entry.index.vectors && !entry.example) {
+        if (!entry.index.vectors && !entry.example && prepareOnly) {
           const chunks = entry.index.chunks;
           const pending = (entry.pending ??= { vectors: new Float32Array(chunks.length * EMBEDDING_DIMENSIONS), completed: 0 });
+          async function checkpoint(key: string, index: SavedIndex, protectedKeys: Set<string>) {
+            if (generation === undefined) return;
+            await import("./cache").then(({ saveIndex }) =>
+              saveIndex(key, index, protectedKeys, generation)).catch(() => undefined);
+          }
+          const protectedKeys = new Set([...this.prepared.values()].map(({ key }) => key));
           for (let i = pending.completed; i < chunks.length; i += DEEP_LIMITS.batch) {
             stage?.(`Preparing search index · page chunks ${pending.completed}/${chunks.length}`);
             const batch = chunks.slice(i, i + DEEP_LIMITS.batch);
             const result = await embeddings(this.endpoint, batch.map(embeddingText), signal);
-            preparationUsage.push(result.usage);
-            onPreparationUsage?.(result.usage);
             pending.vectors.set(result.vectors, i * EMBEDDING_DIMENSIONS);
             pending.completed += batch.length;
-          }
-          signal.throwIfAborted();
-          entry.index = { chunks, vectors: pending.vectors };
-          entry.pending = undefined;
-          if (generation !== undefined) {
-            await import("./cache").then(({ saveIndex }) =>
-              saveIndex(entry.key, entry.index, new Set([...this.prepared.values()].map(({ key }) => key)), generation, signal),
-            ).catch(() => warnings.push("The prepared index could only be kept in this session."));
+            const complete = pending.completed === chunks.length;
+            const snapshot = complete ? { chunks, vectors: pending.vectors } : generation === undefined ? undefined :
+              { chunks, vectors: pending.vectors.slice(0, pending.completed * EMBEDDING_DIMENSIONS), completed: pending.completed };
+            if (complete && snapshot) {
+              entry.index = snapshot;
+              entry.pending = undefined;
+            }
+            preparationUsage.push(result.usage);
+            onPreparationUsage?.(result.usage);
+            if (snapshot) await checkpoint(entry.key, snapshot, protectedKeys);
+            signal.throwIfAborted();
           }
         }
         indexes.push(entry.index);
       }
-      preparationMs = performance.now() - started;
-      if (prepareOnly) return null;
+      if (prepareOnly) {
+        this.lastPreparation = { sources, usage: preparationUsage, durationMs: performance.now() - started };
+        return null;
+      }
       stage?.("Finding evidence…");
-      queries = provisionalQueries(answer);
+      queries = [...new Set(provisionalQueries(answer, statements(answer, atomic)))];
       if (queries.length > DEEP_LIMITS.queryCount) throw new Error("This answer requires too many search queries.");
-      if (indexes.some((item) => item.vectors)) {
-        const result = await embeddings(this.endpoint, queries, signal);
+      if (!keywordOnly && indexes.some((item) => item.vectors)) {
+        const result = await embeddings(this.endpoint, queries.map(embeddingQuery), signal);
         usage.push(result.usage);
         vectors = result.vectors;
         strategy = "hybrid";
       } else {
         strategy = "lexical";
       }
-      if (indexes.some((item) => !item.vectors))
-        warnings.push("At least one example has a keyword index only.");
+      if (keywordOnly || indexes.some((item) => !item.vectors))
+        warnings.push("At least one reference was searched by keywords only. Relevant passages with different wording may be missed.");
       offer = await work<Evidence[]>({ type: "search", indexes, queries, vectors, expanded: false }, signal);
     }
 
-    const check = async (request: DeepRequest) => {
+    const statementIds = statements(answer, atomic);
+    const check = async (request: Extract<DeepRequest, { operation: "full" | "retrieved" }>) => {
       const checked = await post<DeepResult>(this.endpoint, request, signal);
       usage.push(...checked.usage);
+      const coverage = request.operation === "full" && !request.partialReference ? "full" : "retrieved";
+      const expected = statementIds.filter(({ id }) => !request.targets || request.targets.includes(id));
+      if (checked.mode !== "deep" || checked.coverage !== coverage || checked.claims.length !== expected.length ||
+          checked.claims.some((claim, i) => {
+            const span = expected[i];
+            return claim.start !== span.start || claim.end !== span.end || claim.text !== span.text ||
+              claim.id !== `claim:${span.start}:${span.end}` ||
+              [...claim.evidence, ...(claim.context ?? [])].some((item) => !validEvidence(sources, item) ||
+                (request.operation === "retrieved" && !request.evidence.some((parent) => parent.sourceId === item.sourceId &&
+                  parent.page === item.page && parent.start <= item.start && parent.end >= item.end)));
+          })) throw new Error("Deep’s findings did not match the original local sources. Run the check again.");
       return checked;
     };
+    function fit(evidence: Evidence[]) {
+      while (evidence.length && !judgmentFits(serializeJudgment({ answer, atomic, coverage: "retrieved", evidence }))) {
+        evidence = evidence.slice(0, Math.floor(evidence.length * 0.75));
+      }
+      return evidence;
+    }
     stage?.("Checking claims…");
-    const request: DeepRequest = full ? { ...base, operation: "full",
-      partialReference: sparsePages ? true : undefined,
-      sources: sources.map(({ sourceId, page, text }) => ({ sourceId, page, text })),
-    } :
-      { ...base, operation: "retrieved", evidence: offer };
+    const request = full ? fullRequest : { ...base, operation: "retrieved" as const, evidence: fit(offer) };
     let result = await check(request);
-    const attempted = result.usage.some(({ providerRequests }) => providerRequests > 0);
-    const statementIds = statements(answer, atomic);
-    const insufficient = !full ? result.claims.flatMap((claim) => {
-      if (claim.verdict !== "uncertain" || (claim.unresolved && claim.status !== "insufficient-coverage")) return [];
-      const span = statementIds.find(({ start, end }) => start === claim.start && end === claim.end);
-      return span ? [span.id] : [];
-    }) : [];
-    const repair = attempted ? result.validation.affected : [];
-    if (repair.length || insufficient.length) {
+    const repair = result.usage.some(({ providerRequests }) => providerRequests > 0) ? result.validation.affected : [];
+    const needsMoreEvidence = !full && result.claims.some((claim) =>
+      claim.verdict === "uncertain" && (!claim.unresolved || claim.status === "insufficient-coverage"));
+    if (repair.length || needsMoreEvidence) {
       try {
-        let followUp = request;
-        let targets = repair;
-        if (insufficient.length && request.operation === "retrieved") {
+        let followUp: Parameters<typeof check>[0] | undefined = repair.length ? { ...request, targets: repair } : undefined;
+        let widerEvidence = false;
+        if (needsMoreEvidence && request.operation === "retrieved") {
           stage?.("Expanding evidence search…");
-          const wider = await work<Evidence[]>({ type: "search", indexes, queries, vectors, expanded: true }, signal);
-          if (wider.some((item) => !offer.some((previous) => previous.passageId === item.passageId))) {
-            offer = wider;
-            expanded = true;
-            followUp = { ...request, evidence: offer };
-            targets = [...new Set([...repair, ...insufficient])];
+          const wider = fit(await work<Evidence[]>({ type: "search", indexes, queries, vectors, expanded: true }, signal));
+          const previous = new Set(request.evidence.map(({ passageId }) => passageId));
+          const addsEvidence = wider.some(({ passageId }) => !previous.has(passageId));
+          if (!sparsePages && fullReferenceFits(sources, answer, atomic, true)) {
+            followUp = fullRequest;
+            widerEvidence = true;
+          } else if (addsEvidence) {
+            followUp = { ...request, evidence: wider };
+            widerEvidence = true;
           }
         }
-        if (targets.length) {
-          if (!expanded) stage?.("Repairing incomplete judgments…");
-          const second = await check({ ...followUp, targets });
-          const repaired = new Map(second.claims.filter(({ unresolved }) => !unresolved).map((claim) => [claim.id, claim]));
-          const claims = result.claims.map((claim) => claim.verdict === "uncertain" ? repaired.get(claim.id) ?? claim : claim);
-          const complete = second.validation.complete && !claims.some(({ unresolved, status }) => unresolved && status !== "insufficient-coverage")
-            && !result.validation.issues.some((issue) => issue === "unknown-statement" || issue === "row-limit");
-          const validation = {
-            complete,
-            issues: complete ? [] : [...new Set([...result.validation.issues, ...second.validation.issues])],
-            affected: second.validation.affected,
-          };
-          result = {
-            ...result, claims, validation, retrieval: expanded ? second.retrieval : result.retrieval,
-            attempts: [...(result.attempts ?? []), ...(second.attempts ?? [])],
-            ...summarizeClaims(claims, result.coverage, complete),
-          };
+        if (followUp) {
+          stage?.("Double-checking findings…");
+          const second = await check(followUp);
+          const attempts = [...(result.attempts ?? []), ...(second.attempts ?? [])];
+          if (widerEvidence) {
+            // A new source can overturn any initial finding. Use the complete
+            // reassessment, including rows that now warrant review.
+            result = { ...second, attempts };
+            expanded = true;
+            if (result.coverage === "full") strategy = "full";
+          } else {
+            const repaired = new Map(second.claims.map((claim) => [claim.id, claim]));
+            const claims = result.claims.map((claim) => repaired.get(claim.id) ?? claim);
+            const affected = second.validation.affected;
+            const unrepaired = result.validation.issues.filter((issue) => issue === "unknown-statement" || issue === "row-limit");
+            const issues = [...new Set([...unrepaired, ...second.validation.issues])];
+            const complete = !issues.length && !claims.some(({ unresolved, status }) => unresolved && status !== "insufficient-coverage");
+            result = { ...result, claims, validation: { complete, issues, affected }, attempts,
+              ...summarizeClaims(claims, result.coverage, complete) };
+          }
         }
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof DeepRequestError && error.usage) usage.push(error.usage);
-        warnings.push("The targeted follow-up failed. The initial findings are still shown.");
+        warnings.push("The follow-up could not complete. Review the initial findings with their coverage limits.");
       }
     }
     stage?.("Validating results…");
     signal.throwIfAborted();
-    const ids = new Set<string>();
-    if (result.mode !== "deep" || result.coverage !== (full && !sparsePages ? "full" : "retrieved") ||
-      result.claims.some((claim) => {
-        if (ids.has(claim.id)) return true;
-        ids.add(claim.id);
-        return claim.start < 0 || claim.end > answer.length || claim.end <= claim.start ||
-          claim.id !== `claim:${claim.start}:${claim.end}` ||
-          answer.slice(claim.start, claim.end) !== claim.text ||
-          [...claim.evidence, ...(claim.context ?? [])].some((item) => !validEvidence(sources, item) ||
-            (!full && !offer.some((parent) => parent.sourceId === item.sourceId && parent.page === item.page &&
-              parent.start <= item.start && parent.end >= item.end)));
-      })) throw new Error("Deep’s evidence did not match the original local sources. Run the check again.");
     return {
       ...result, usage, warnings: [...result.warnings, ...warnings],
-      retrieval: { ...result.retrieval, strategy, preparationMs, preparationUsage, expanded },
+      retrieval: { ...result.retrieval, strategy, preparationMs: prior?.durationMs ?? 0, preparationUsage: prior?.usage ?? [], expanded },
     };
   }
 }

@@ -3,6 +3,8 @@ import type { ReferenceDocument } from "../lib/documents";
 import {
   DEEP_LIMITS,
   EMBEDDING_DIMENSIONS,
+  EMBEDDING_MODEL,
+  EMBEDDING_PROVIDER,
   evidenceRange,
   INDEX_VERSION,
   validEvidence,
@@ -18,6 +20,7 @@ async function sha256(bytes: ArrayBuffer | Uint8Array<ArrayBuffer>) {
 const artifact = z.object({
   version: z.literal(INDEX_VERSION),
   fingerprint: digest,
+  embedding: z.object({ provider: z.literal(EMBEDDING_PROVIDER), model: z.literal(EMBEDDING_MODEL), dimensions: z.literal(EMBEDDING_DIMENSIONS) }),
   inputSha256: digest,
   pageData: z
     .array(z.object({ number: z.number().int(), text: z.string().min(1) }))

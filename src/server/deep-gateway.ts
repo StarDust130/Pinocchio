@@ -1,19 +1,17 @@
 import { createGateway } from "@ai-sdk/gateway";
-import { embedMany, generateText, NoObjectGeneratedError, NoOutputGeneratedError, Output } from "ai";
-import { DEEP_LIMITS, EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, JUDGE_MODEL } from "../deep/contracts.ts";
+import { generateText, jsonSchema, NoObjectGeneratedError, NoOutputGeneratedError, Output } from "ai";
+import { DEEP_LIMITS, JUDGE_MODEL } from "../deep/contracts.ts";
 import { SYSTEM_PROMPT } from "../deep/judge.ts";
-import { normalizedVectors } from "../deep/retrieval.ts";
 import type { DeepUsage } from "../engine/types.ts";
 
 export function gatewayConfigured() {
   const key = process.env.AI_GATEWAY_API_KEY?.trim();
   return !!key && key !== "your_api_key_here" &&
-    (!process.env.PINOCCHIO_JUDGE_MODEL || process.env.PINOCCHIO_JUDGE_MODEL === JUDGE_MODEL) &&
-    (!process.env.PINOCCHIO_EMBEDDING_MODEL || process.env.PINOCCHIO_EMBEDDING_MODEL === EMBEDDING_MODEL);
+    (!process.env.PINOCCHIO_JUDGE_MODEL || process.env.PINOCCHIO_JUDGE_MODEL === JUDGE_MODEL);
 }
 
 export class GatewayFailure extends Error {
-  constructor(readonly status: number, readonly usage: DeepUsage, readonly operation: "embed" | "judge", cause?: unknown) {
+  constructor(readonly status: number, readonly usage: DeepUsage, readonly operation: "judge", cause?: unknown) {
     super("Gateway request failed.", { cause });
   }
 }
@@ -36,7 +34,7 @@ function measuredGateway(model: string, operation: GatewayFailure["operation"]) 
     },
   });
   const usage = (input?: number, output?: number, cost?: unknown, actual = model): DeepUsage => ({
-    model: actual, operation, providerRequests: calls, durationMs: performance.now() - started,
+    model: actual, provider: "gateway", operation, providerRequests: calls, durationMs: performance.now() - started,
     inputTokens: amount(input), outputTokens: amount(output), costUsd: amount(cost),
   });
   return {
@@ -48,20 +46,25 @@ function measuredGateway(model: string, operation: GatewayFailure["operation"]) 
   };
 }
 
-export async function embedDeep(values: string[], abortSignal: AbortSignal) {
-  const meter = measuredGateway(EMBEDDING_MODEL, "embed");
-  try {
-    const result = await embedMany({
-      model: meter.gateway.embeddingModel(EMBEDDING_MODEL),
-      values, dimensions: EMBEDDING_DIMENSIONS, abortSignal, maxRetries: 0,
-      maxParallelCalls: 1, providerOptions: { gateway: { only: ["vertex"] } },
-    });
-    normalizedVectors(result.embeddings, values.length);
-    return { embeddings: result.embeddings, usage: meter.usage(result.usage.tokens, undefined, result.providerMetadata?.gateway?.cost) };
-  } catch (error) {
-    return meter.fail(error);
-  }
-}
+// Keep the provider schema small. String lengths, allowed IDs, provenance,
+// row repair, and partial validation are enforced separately in TypeScript.
+const judgmentOutput = Output.object({ schema: jsonSchema({
+  type: "object",
+  properties: {
+    claims: { type: "array", items: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        verdict: { type: "string" },
+        evidenceIds: { type: "array", items: { type: "string" } },
+        reason: { type: "string" },
+      },
+      required: ["id", "verdict", "evidenceIds", "reason"],
+    } },
+    explanation: { type: "string" },
+  },
+  required: ["claims", "explanation"],
+}) });
 
 export async function judgeDeep(prompt: string, abortSignal: AbortSignal) {
   const meter = measuredGateway(JUDGE_MODEL, "judge");
@@ -69,8 +72,7 @@ export async function judgeDeep(prompt: string, abortSignal: AbortSignal) {
     const result = await generateText({
       model: meter.gateway(JUDGE_MODEL), system: SYSTEM_PROMPT,
       prompt,
-      // Gemini constrains the JSON envelope. Validate each statement separately locally.
-      output: Output.json(), abortSignal, maxRetries: 0,
+      output: judgmentOutput, abortSignal, maxRetries: 0,
       maxOutputTokens: DEEP_LIMITS.outputTokens,
       providerOptions: {
         google: { thinkingConfig: { thinkingBudget: 0 } },

@@ -1587,8 +1587,11 @@ summary {
 .deep-summary {
   margin-top: 14px;
   padding: 0;
-  border-block-start: 2px solid var(--match);
+  border-block-start: 2px solid var(--decision-ink, var(--missing));
 }
+.deep-summary[data-decision="accept"] { --decision-ink: var(--match); }
+.deep-summary[data-decision="reject"] { --decision-ink: var(--mismatch); }
+.deep-summary[data-decision="review"] { --decision-ink: var(--missing); }
 .deep-summary-top {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
@@ -1625,8 +1628,7 @@ summary {
   border-inline-start: 1px solid var(--rule);
   background: var(--field);
 }
-.deep-decision h3 { margin-bottom: 5px; font-size: 17px; font-weight: 650; }
-.deep-decision[data-decision="accept"] h3 { color: var(--match); }
+.deep-decision h3 { margin-bottom: 5px; font-size: 17px; font-weight: 650; color: var(--decision-ink); }
 .deep-decision p:last-child {
   max-width: 43ch;
   color: var(--muted-foreground);
