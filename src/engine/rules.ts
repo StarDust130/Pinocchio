@@ -439,6 +439,19 @@ function permissionSeparateFromQuantity(fact: Fact | null, passage: Passage) {
   );
 }
 
+function mayDescribeSameFact(fact: Fact | null, passage: Passage) {
+  if (independentFacts(fact, passage.fact)) return false;
+  if (permissionSeparateFromQuantity(fact, passage)) return false;
+  if (fact?.kind !== "scalar") return true;
+  // A shared topic word cannot identify the measured object or property.
+  // Keep implicit values and unparsed quantities about the same subject in play.
+  const key = [...terms(fact.key)];
+  return (
+    key.length < 2 ||
+    key.filter((word) => passage.terms.has(word)).length >= key.length - 1
+  );
+}
+
 function finding(
   verdict: Finding["verdict"],
   ruleId: Finding["ruleId"],
@@ -504,8 +517,7 @@ export function verify(
       if (
         passage.context ||
         (sharesTopic(claimTerms, passage.terms) &&
-          !independentFacts(fact, passage.fact) &&
-          !permissionSeparateFromQuantity(fact, passage)) ||
+          mayDescribeSameFact(fact, passage)) ||
         (fact && passage.fact && fact.key === passage.fact.key)
       ) {
         related.push(passage.evidence);
