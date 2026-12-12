@@ -1,4 +1,4 @@
-import { getDocument, GlobalWorkerOptions, type PDFDocumentLoadingTask } from "pdfjs-dist";
+import { getDocument, GlobalWorkerOptions, OPS, type PDFDocumentLoadingTask } from "pdfjs-dist";
 
 export function configurePdfWorker() {
   GlobalWorkerOptions.workerSrc = new URL(
@@ -7,7 +7,7 @@ export function configurePdfWorker() {
   ).toString();
 }
 
-type PdfLimits = { referenceLimit: number; pageLimit: number; filePageLimit: number; allowMissingPages?: boolean };
+type PdfLimits = { referenceLimit: number; pageLimit: number; filePageLimit: number; allowMissingPages?: boolean; inspectImages?: boolean };
 
 export function readPdf(
   bytes: ArrayBuffer,
@@ -46,7 +46,11 @@ export async function extractPdfPages(
       throw new Error(`Combined PDFs exceed the ${limits.pageLimit}-page limit.`);
     if (pdf.numPages > limits.filePageLimit)
       throw new Error(`Page count exceeds the ${limits.filePageLimit}-page limit per PDF.`);
-    const pages: { number: number; text: string }[] = [];
+    const pages: { number: number; text: string; extraction?: "image" }[] = [];
+    const imageOperators = new Set<number>([
+      OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintInlineImageXObjectGroup,
+      OPS.paintImageXObjectRepeat, OPS.paintImageMaskXObject, OPS.paintImageMaskXObjectGroup, OPS.paintImageMaskXObjectRepeat,
+    ]);
     for (let number = 1; number <= pdf.numPages; number++) {
       signal.throwIfAborted();
       progress(number, pdf.numPages);
@@ -55,6 +59,7 @@ export async function extractPdfPages(
         .streamTextContent({ disableNormalization: true })
         .getReader();
       const parts: string[] = [];
+      let hasImages = false;
       try {
         for (;;) {
           const { done, value } = await reader.read();
@@ -70,6 +75,11 @@ export async function extractPdfPages(
             parts.push(text);
           }
         }
+        if (limits.inspectImages) {
+          signal.throwIfAborted();
+          const { fnArray } = await page.getOperatorList();
+          hasImages = fnArray.some((operator) => imageOperators.has(operator));
+        }
       } finally {
         await reader.cancel().catch(() => {});
         reader.releaseLock();
@@ -81,7 +91,7 @@ export async function extractPdfPages(
           `Page ${number} has no extractable text. Try a text-based PDF with text on every page. OCR is unavailable.`,
         );
       }
-      pages.push({ number, text });
+      pages.push({ number, text, ...(hasImages ? { extraction: "image" as const } : {}) });
     }
     if (!pages.some(({ text }) => text.trim())) {
       throw new Error("This PDF has no extractable text. OCR is unavailable.");
