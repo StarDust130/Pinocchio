@@ -467,42 +467,32 @@ export function summarizeJudgment(input: JudgeInput, output: unknown, usage: Dee
   };
 }
 
-function decisionExplanation(claims: DeepClaimResult[], decision: DeepResult["decision"], coverage: DeepResult["coverage"], complete: boolean) {
-  const coverageNote = "Other sections may contain additional requirements or exceptions.";
-  const incomplete = "The check could not validate every finding.";
-  const matched = claims.filter((claim) => claim.verdict === "supported");
-  const contradicted = claims.filter((claim) => claim.verdict === "contradicted" && !claim.unresolved);
-  const unresolved = claims.filter((claim) => claim.verdict === "uncertain" && (!claim.unresolved || claim.status === "insufficient-coverage"));
-  const unsupported = claims.filter((claim) => claim.verdict === "unsupported");
-  const first = (list: DeepClaimResult[]) => list[0]?.reason;
-  let reasons: (string | undefined)[];
-  if (decision === "reject") reasons = [first(contradicted) ?? first(unsupported), first(matched) ?? first(contradicted.slice(1))];
-  else if (decision === "accept") reasons = [first(matched), first(matched.slice(1))];
-  else if (!complete) reasons = [first(unresolved) ?? first(matched), incomplete];
-  else if (coverage === "retrieved") reasons = [first(unresolved) ?? first(matched), coverageNote];
-  else reasons = [first(unresolved) ?? first(unsupported), first(matched)];
-  const sentence = (text: string) => {
-    const clean = text.replace(/\s+/gu, " ").trim();
-    return /[.!?]$/u.test(clean) ? clean : clean + ".";
-  };
-  const finalReasons = [...new Set(reasons.flatMap((reason) => reason ? [sentence(reason)] : []))];
+function decisionExplanation(claims: DeepClaimResult[], supported: number, complete: boolean) {
   if (!claims.length) return "No factual claims were found to check.";
-  const countText = matched.length === claims.length
-    ? claims.length === 2 ? "Both claims are supported." : `All ${claims.length} claims are supported.`
-    : `${matched.length} of ${claims.length} claims supported.`;
-  const summary = matched.length === 1 && claims.length === 1 ? "The claim is supported." : countText;
-  return [summary, ...finalReasons].join(" ");
+  let summary = `${supported} of ${claims.length} claims supported.`;
+  if (supported === claims.length) {
+    if (supported === 1) summary = "The claim is supported.";
+    else if (supported === 2) summary = "Both claims are supported.";
+    else summary = `All ${supported} claims are supported.`;
+  }
+  const reasons = new Set<string>();
+  for (const claim of claims) {
+    const reason = claim.reason.replace(/\s+/gu, " ").trim();
+    if (reason) reasons.add(/[.!?]$/u.test(reason) ? reason : reason + ".");
+  }
+  if (!complete) reasons.add("The check could not validate every finding.");
+  return [summary, ...reasons].join(" ");
 }
 
 export function summarizeClaims(claims: DeepClaimResult[], coverage: DeepResult["coverage"], complete: boolean) {
   const counts = countClaims(claims);
   const warnings = [];
-  if (coverage === "retrieved") warnings.push("Deep checked selected passages. Other pages may contain exceptions or conflicting evidence.");
+  if (coverage === "retrieved") warnings.push("Deep checked part of the reference. Unchecked content may contain exceptions or conflicting evidence.");
   if (!complete) warnings.push("Some judgments could not be validated. Review this answer before relying on it.");
   if (!claims.length) warnings.push("No factual statements were found.");
   const decision = applyDecisionPolicy(claims, { incomplete: !complete || coverage === "retrieved" });
   return {
     counts, warnings, groundedness: claims.length ? counts.supported / claims.length : null,
-    decision, decisionExplanation: decisionExplanation(claims, decision, coverage, complete),
+    decision, decisionExplanation: decisionExplanation(claims, counts.supported, complete),
   };
 }
