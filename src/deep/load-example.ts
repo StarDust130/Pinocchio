@@ -8,16 +8,24 @@ import {
   validEvidence,
 } from "./contracts";
 import type { DeepExample } from "./examples";
-import { chunkTerms, isPreparedIndex } from "./retrieval";
+import { chunkTerms, indexInput, isPreparedIndex } from "./retrieval";
 
+const digest = z.string().regex(/^[a-f0-9]{64}$/u);
+async function sha256(bytes: ArrayBuffer | Uint8Array<ArrayBuffer>) {
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+    .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 const artifact = z.object({
   version: z.literal(INDEX_VERSION),
-  fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
+  fingerprint: digest,
+  inputSha256: digest,
   pageData: z
     .array(z.object({ number: z.number().int(), text: z.string().min(1) }))
     .min(1)
     .max(DEEP_LIMITS.pdfPages),
   vectorBytes: z.number().int().positive().optional(),
+  vectorSha256: digest.optional(),
+  vectorIndexSha256: digest.optional(),
   chunks: z
     .array(
       z.object({
@@ -95,16 +103,24 @@ export async function loadExample(example: DeepExample, signal: AbortSignal) {
       throw new Error("The example index contains an invalid range.");
     return chunkTerms(evidence, heading);
   });
+  const encode = (value: string) => new TextEncoder().encode(value);
+  if (await sha256(encode(indexInput(chunks))) !== data.inputSha256)
+    throw new Error("The example search inputs do not match their fingerprint.");
   let vectors: Float32Array | undefined;
-  if (data.vectorBytes) {
-    if (data.vectorBytes !== chunks.length * EMBEDDING_DIMENSIONS * 4)
-      throw new Error("The example embeddings have an invalid size.");
+  if (data.vectorBytes || data.vectorSha256 || data.vectorIndexSha256) {
+    if (data.vectorBytes !== chunks.length * EMBEDDING_DIMENSIONS * 4 ||
+        !data.vectorSha256 || !data.vectorIndexSha256)
+      throw new Error("The example embedding manifest is incomplete.");
     const response = await fetch(base + ".f32", { signal });
     if (!response.ok)
       throw new Error("The example embeddings could not be loaded.");
     const bytes = await response.arrayBuffer();
     if (bytes.byteLength !== data.vectorBytes)
       throw new Error("The example embeddings are incomplete.");
+    const vectorSha256 = await sha256(bytes);
+    if (vectorSha256 !== data.vectorSha256 ||
+        await sha256(encode(data.inputSha256 + ":" + vectorSha256)) !== data.vectorIndexSha256)
+      throw new Error("The example embeddings do not match the prepared passages.");
     const view = new DataView(bytes);
     vectors = new Float32Array(bytes.byteLength / 4);
     for (let i = 0; i < vectors.length; i++)
