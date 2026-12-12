@@ -1,7 +1,6 @@
 import { byteLength, DEEP_LIMITS, deepRequestSchema, passageId } from "../deep/contracts.ts";
-import { summarizeJudgment } from "../deep/judge.ts";
+import { judgmentRequest, statements, summarizeJudgment, SYSTEM_PROMPT } from "../deep/judge.ts";
 import { prepareChunks } from "../deep/retrieval.ts";
-import { passages } from "../engine/text.ts";
 import { embedDeep, GatewayFailure, gatewayConfigured, judgeDeep } from "./deep-gateway.ts";
 
 let active = false;
@@ -129,8 +128,11 @@ export async function deepPost(request: Request) {
       reserve();
       return response(await embedDeep(data.values, signal));
     }
-    if (!data.atomic && passages(data.answer).length > DEEP_LIMITS.claims)
+    const requested = statements(data.answer, data.atomic);
+    if (requested.length > DEEP_LIMITS.claims)
       return response({ error: "This answer exceeds Deep’s 32-statement limit. Split it into smaller answers." }, 400);
+    if (data.targets?.some((id) => !requested.some((span) => span.id === id)))
+      return response({ error: "An unknown statement was requested for repair." }, 400);
     const addresses = new Set<string>();
     if (data.operation === "full") {
       if (!data.sources.some(({ text }) => text.trim()) ||
@@ -159,11 +161,19 @@ export async function deepPost(request: Request) {
       ? prepareChunks(data.sources, false).map((chunk) => chunk.evidence)
       : data.evidence;
     const judgeInput = {
-      answer: data.answer, atomic: data.atomic, evidence,
-      coverage: data.operation === "full" ? "full" as const : "retrieved" as const,
+      answer: data.answer, atomic: data.atomic, evidence, targets: data.targets,
+      coverage: data.operation === "full" && !data.partialReference ? "full" as const : "retrieved" as const,
     };
+    if (!requested.length || !evidence.length) {
+      const claims = judgmentRequest(judgeInput).requested.map(({ id }) =>
+        ({ id, verdict: "unsupported", evidenceIds: [], reason: "The search found no evidence for this statement." }));
+      return response(summarizeJudgment(judgeInput, { claims }, []));
+    }
+    const prompt = JSON.stringify(judgmentRequest(judgeInput).prompt);
+    if (byteLength(prompt) + byteLength(SYSTEM_PROMPT) > 96_000)
+      return response({ error: "The serialized evidence exceeds Deep’s prompt budget. Shorten the reference." }, 400);
     reserve();
-    const { output, usage } = await judgeDeep(judgeInput, signal);
+    const { output, usage } = await judgeDeep(prompt, signal);
     return response(summarizeJudgment(judgeInput, output, [usage]));
   } catch (error) {
     if (signal.aborted) return response({ error: timeout.aborted ? "Deep timed out. Try a smaller evaluation." : "Deep was cancelled." }, timeout.aborted ? 504 : 499);
