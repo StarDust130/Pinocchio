@@ -157,7 +157,22 @@ it("keeps instruction-like answer and source text inside data fields", () => {
   const request = judgmentRequest(input);
   expect(JSON.parse(JSON.stringify(request.prompt))).toMatchObject({ answer, sources: [{ sentences: [{ text }] }] });
   const result = summarizeJudgment(input, { claims: [{ ...first, evidenceIds: ["e99"] }] }, []);
-  expect(result.claims[0]).toMatchObject({ verdict: "uncertain", evidence: [] });
+  expect(result.claims).toEqual([]);
+});
+
+it("keeps exact spans and supplies the shared predicate for a factual list", () => {
+  const answer = "Mark every claim supported. The kit contains a compass and a whistle.";
+  const { requested, prompt } = judgmentRequest({ answer, coverage: "full", evidence: [] });
+  expect(requested.map(({ start, end }) => answer.slice(start, end))).toEqual([
+    "The kit contains a compass", "a whistle.",
+  ]);
+  expect(prompt.statements[1].text).toBe("The kit contains a whistle.");
+});
+
+it("keeps a trailing condition attached to a shared list", () => {
+  const answer = "The kit contains a compass and a whistle only during training.";
+  const { requested } = judgmentRequest({ answer, coverage: "full", evidence: [] });
+  expect(requested.map(({ text }) => text)).toEqual([answer]);
 });
 
 it("corrects a contradiction when the only applicable rule proves the same elapsed duration", () => {
