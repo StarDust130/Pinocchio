@@ -1,5 +1,6 @@
 import "./playground.css";
 import { Workspace } from "@/components/notebook/workspace";
+import semanticExamples from "../../datasets/semantic-examples.json";
 import { cases } from "@/benchmark/data";
 
 import { summarizeExample } from "@/components/notebook/example-outcomes";
@@ -25,13 +26,15 @@ const expectedOutcomes = {
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ benchmark?: string }>;
+  searchParams: Promise<{ benchmark?: string; example?: string }>;
 }) {
-  const { benchmark } = await searchParams;
+  const { benchmark, example } = await searchParams;
+  const selectedExample = semanticExamples.find(({ id }) => id === example);
   const scenario = cases.find(({ id }) => id === benchmark);
   return (
     <Workspace
-      key={scenario?.id}
+      key={scenario?.id ?? selectedExample?.id}
+      initialExample={selectedExample}
       expectedOutcomes={expectedOutcomes}
       scenario={
         scenario && {
