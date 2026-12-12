@@ -19,9 +19,15 @@ Evidence offsets use the same half-open UTF-16 convention within each source or 
 
 The browser loads PDF.js and its local worker on demand. Imports are atomic and abortable. A failed or cancelled batch preserves existing documents. The workspace keeps documents and answers in page memory and saves the theme preference locally.
 
+## Phase 3 Semantic evaluator
+
+The framework-independent async evaluator reuses Quick’s input preparation, claim extraction, deterministic findings and original spans. It reconsiders insufficient evidence and narrow absent-topic findings. A small lexical scan selects up to four distinct premises per claim, with neighboring context where relevant. Each premise is sent with the original claim to a local NLI classifier. The model returns entailment, contradiction and neutral scores. The engine applies scope and quantity guards and abstains on competing scores, weak evidence, or work limits. Evidence and model assessments both retain original document, page and offset information.
+
+The Notebook loads Transformers.js in a dedicated worker after consent. Model files are pinned to a Hugging Face revision and cached by the browser when storage permits. ONNX Runtime uses single-threaded CPU/WASM. The worker checks the complete pair against the 512-token limit with truncation disabled. Each run has a time limit and at most 24 comparisons. Cancellation, changing modes or leaving the workspace releases the worker. Quick uses its existing synchronous path and CLI.
+
 ## Later phases
 
-Use full-document scans for bounded inputs. Benchmark retrieval before adding it. Semantic optionally downloads a quantized NLI model in a browser worker. Node benchmarking needs its own runtime adapter. Deep calls a server-only Jev or LLM adapter with explicit user consent.
+Benchmark retrieval before expanding it. Node benchmarking needs its own runtime adapter. Deep calls a server-only Jev or LLM adapter with explicit user consent.
 
 Static examples and versioned benchmark JSON in Git. Session memory first; IndexedDB only if history matters. No remote database. Hosted endpoints must remain disabled until persistent/platform rate limiting, spending limits, input caps, timeouts and privacy notices are configured. Never expose API keys. Use text-based PDFs only at first.
 
