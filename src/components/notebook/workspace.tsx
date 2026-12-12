@@ -74,16 +74,20 @@ interface Report {
   }[];
 }
 
-export function Workspace() {
-  const [reference, setReference] = useState(initial.reference);
-  const [answer, setAnswer] = useState(initial.answer);
-  const [example, setExample] = useState(initial.id);
-  const [documents, setDocuments] = useState<ReferenceDocument[]>([]);
+export function Workspace({ scenario }: { scenario?: { answer: string; documents: ReferenceDocument[] } }) {
+  const [reference, setReference] = useState(scenario ? "" : initial.reference);
+  const [answer, setAnswer] = useState(scenario?.answer ?? initial.answer);
+  const [example, setExample] = useState(scenario ? "" : initial.id);
+  const [documents, setDocuments] = useState<ReferenceDocument[]>(scenario?.documents ?? []);
   const [report, setReport] = useState<Report>();
   const [selected, setSelected] = useState<number | null>(null);
   const [filter, setFilter] = useState<VerdictFilter>("all");
-  const [preview, setPreview] = useState<SourceAddress | null>(null);
+  const [preview, setPreview] = useState<SourceAddress | null>(
+    scenario?.documents[0] ? { sourceId: scenario.documents[0].id } : null,
+  );
   const [evidence, setEvidence] = useState<Evidence>();
+  const [flashEvidence, setFlashEvidence] = useState<Evidence>();
+  const [flashToken, setFlashToken] = useState(0);
   const [showClaims, setShowClaims] = useState(false);
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [evaluating, setEvaluating] = useState(false);
@@ -307,17 +311,21 @@ export function Workspace() {
     const next = index === null ? undefined : result.claims[index]?.evidence[0];
     setSelected(index);
     setEvidence(next);
+    setFlashEvidence(undefined);
     if (next) setPreview({ sourceId: next.sourceId, page: next.page });
   }
 
   function inspectEvidence(next: Evidence) {
     setEvidence(next);
+    setFlashEvidence(next);
+    setFlashToken((token) => token + 1);
     setPreview({ sourceId: next.sourceId, page: next.page });
     requestAnimationFrame(() => {
       const preview = document.querySelector<HTMLElement>(
         "[data-source-preview]",
       );
-      preview?.focus();
+      preview?.scrollIntoView({ behavior: "smooth", block: "center" });
+      preview?.focus({ preventScroll: true });
     });
   }
 
@@ -683,6 +691,8 @@ export function Workspace() {
           documents={documents}
           view={preview}
           evidence={evidence}
+          flashEvidence={flashEvidence}
+          flashToken={flashToken}
           verdict={
             selected === null
               ? undefined
