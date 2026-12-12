@@ -82,7 +82,6 @@ Groundedness is the fraction of extracted factual claims that are supported. The
 
 ## 🧪 Planned product
 
-- **Agent Sandbox:** real AI answers, strict/balanced/stress-test profiles, monitoring and bounded guardrails.
 - **Benchmark Lab follow-up:** review the [v2 labels](docs/benchmark-review.md) and freeze approved cases before scoring. The current comparison uses provisional v1 labels.
 
 ## 🛠️ Stack
