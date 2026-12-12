@@ -204,32 +204,6 @@ summary {
   }
 }
 
-.notebook-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 86px;
-  align-items: center;
-  gap: 15px;
-  padding: 27px 12px 24px 0;
-}
-.notebook-hero h1,
-.docs-page h1 {
-  margin: 0;
-  font-size: clamp(32px, 4vw, 49px);
-  font-weight: 640;
-  line-height: 1.08;
-  letter-spacing: -0.059em;
-}
-.hero-description {
-  color: var(--muted-foreground);
-  margin-top: 7px;
-  font-size: 15px;
-}
-.mascot-stage {
-  display: grid;
-  width: 86px;
-  height: 76px;
-  place-items: center;
-}
 .mascot {
   display: block;
   width: 86px;
@@ -1109,38 +1083,6 @@ summary {
   font-family: var(--type-mono), monospace;
   overflow-wrap: anywhere;
 }
-.docs-page {
-  max-width: 740px;
-  padding-block: 41px 52px;
-}
-.docs-page h2 {
-  margin: 22px 0 5px;
-  font-size: 21px;
-  font-weight: 650;
-  letter-spacing: -0.035em;
-}
-.docs-page .kicker {
-  font-size: 12px;
-  margin-bottom: 5px;
-}
-.docs-page h1 {
-  margin-bottom: 13px;
-}
-.docs-page dd {
-  margin: 2px 0 8px;
-}
-.docs-page dt {
-  font-weight: 650;
-}
-.docs-page p,
-.docs-page dd {
-  color: var(--muted-foreground);
-  line-height: 1.65;
-}
-.docs-page .primary-button {
-  margin-top: 17px;
-}
-
 @media (max-width: 780px) {
   .site-header-inner,
   .notebook-main {
@@ -1166,22 +1108,6 @@ summary {
   .brand img {
     width: 29px;
     height: 29px;
-  }
-  .notebook-hero {
-    grid-template-columns: minmax(0, 1fr) 67px;
-    gap: 8px;
-    padding: 17px 0 14px;
-  }
-  .hero-description {
-    font-size: 13px;
-  }
-  .mascot,
-  .mascot-stage {
-    width: 67px;
-    height: 62px;
-  }
-  .mascot img {
-    height: 62px;
   }
   .notebook-spread {
     grid-template-columns: minmax(0, 1fr);
@@ -1263,9 +1189,6 @@ summary {
     font-size: 10px;
     margin-inline-start: 1px;
   }
-  .notebook-hero h1 {
-    font-size: 31px;
-  }
   .mode-current,
   .mode-option,
   .mode-upcoming {
@@ -1307,87 +1230,6 @@ summary {
 .mode-guide-link:hover {
   color: var(--match);
 }
-.mode-docs,
-.mode-doc {
-  scroll-margin-top: 20px;
-}
-.mode-docs nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  padding: 8px 0 14px;
-}
-.mode-docs nav a {
-  color: var(--match);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.mode-doc {
-  padding: 20px 0;
-  border-top: 1px solid var(--line);
-}
-.mode-doc header {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  margin-bottom: 5px;
-}
-.mode-doc h3 {
-  font-size: 22px;
-  font-weight: 650;
-  letter-spacing: -0.035em;
-}
-.mode-status {
-  font-size: 12px;
-  color: var(--muted-foreground);
-}
-.mode-status[data-available="true"] {
-  color: var(--match);
-}
-.mode-flow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px 10px;
-  padding: 10px 0;
-  color: var(--match);
-  font-size: 13px;
-}
-.mode-flow li {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 10px;
-}
-.mode-doc dl {
-  display: grid;
-  grid-template-columns: minmax(110px, max-content) 1fr;
-  gap: 5px 14px;
-  font-size: 14px;
-}
-.mode-doc dd {
-  margin: 0;
-}
-.mode-example {
-  margin: 12px 0 0;
-  padding: 10px 13px;
-  background: var(--paper);
-  border-inline-start: 2px solid var(--primary);
-}
-.mode-example figcaption {
-  margin-bottom: 5px;
-  font-size: 12px;
-  font-weight: 650;
-  color: var(--muted-foreground);
-}
-@media (max-width: 480px) {
-  .mode-doc dl {
-    grid-template-columns: 1fr;
-    gap: 2px;
-  }
-  .mode-doc dd {
-    margin-bottom: 5px;
-  }
-}
-
 .notebook-tools {
   display: flex;
   align-items: center;
