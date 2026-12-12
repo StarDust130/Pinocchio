@@ -5,8 +5,10 @@ import { GatewayFailure, gatewayConfigured, judgeDeep } from "./deep-gateway.ts"
 import { CloudflareFailure, cloudflareConfigured, embedCloudflare } from "./deep-cloudflare.ts";
 
 let active = false;
-const recent: number[] = [];
-let total = 0;
+const budgets = {
+  cloudflare: { recent: [] as number[], total: 0, cap: 112, perMinute: 32 },
+  gateway: { recent: [] as number[], total: 0, cap: 48, perMinute: 16 },
+};
 
 function localPort() {
   if (process.env.NODE_ENV !== "development" || process.env.VERCEL) return;
@@ -23,7 +25,7 @@ function isLocalHost(host: string | null, port: string) {
 function response(body: unknown, status = 200, retryAfter?: number) {
   return Response.json(body, {
     status,
-    headers: { "Cache-Control": "no-store", ...(retryAfter ? { "Retry-After": String(retryAfter) } : {}) },
+    headers: { "Cache-Control": "no-store", ...(retryAfter !== undefined ? { "Retry-After": String(retryAfter) } : {}) },
   });
 }
 
@@ -86,12 +88,14 @@ function developmentDiagnostic(error: GatewayFailure) {
   };
 }
 
-function providerLimit() {
-  if (total >= 160) return { error: "The local Deep spending guard reached its request limit. Check provider usage before restarting." };
+function providerLimit(provider: keyof typeof budgets) {
+  const { total, cap, recent, perMinute } = budgets[provider];
+  const name = provider === "gateway" ? "Gateway" : "Cloudflare";
+  if (total >= cap) return { error: `The local Deep spending guard reached its ${name} request limit. Check provider usage before restarting.` };
   const now = Date.now();
   while (recent.length && now - recent[0] >= 60_000) recent.shift();
-  if (recent.length >= 48) return {
-    error: "Deep reached its local request limit. Wait and retry to resume preparation.",
+  if (recent.length >= perMinute) return {
+    error: `Deep reached its local ${name} request limit. Wait and retry.`,
     retryAfter: Math.ceil((60_000 - (now - recent[0])) / 1000),
   };
 }
@@ -125,17 +129,17 @@ export async function deepPost(request: Request) {
     }
     if (!input.success) return response({ error: "Invalid Deep input or missing cloud consent." }, 400);
     const data = input.data;
-    function reserve() {
+    function reserve(provider: keyof typeof budgets) {
       signal.throwIfAborted();
-      const limit = providerLimit();
+      const limit = providerLimit(provider);
       if (limit) throw new LocalLimit(limit);
-      total++;
-      recent.push(Date.now());
+      budgets[provider].total++;
+      budgets[provider].recent.push(Date.now());
     }
     if (data.operation === "embed") {
       if (data.values.some((value) => !value.trim() || byteLength(value) > DEEP_LIMITS.embeddingBytes))
         return response({ error: "One or more embedding inputs exceed the supported size." }, 400);
-      return response(await embedCloudflare(data.values, signal, reserve));
+      return response(await embedCloudflare(data.values, signal, () => reserve("cloudflare")));
     }
     if (!gatewayConfigured()) return response({ error: "Set the server-side Gateway key and allowlisted judge model." }, 503);
     const requested = statements(data.answer, data.atomic);
@@ -182,8 +186,7 @@ export async function deepPost(request: Request) {
     const prompt = serializeJudgment(judgeInput);
     if (!judgmentFits(prompt))
       return response({ error: "The serialized evidence exceeds Deep’s prompt budget. Shorten the reference." }, 400);
-    reserve();
-    const { output, usage } = await judgeDeep(prompt, signal);
+    const { output, usage } = await judgeDeep(prompt, signal, () => reserve("gateway"));
     return response(summarizeJudgment(judgeInput, output, [usage]));
   } catch (error) {
     if (signal.aborted) return response({ error: timeout.aborted ? "Deep timed out. Try a smaller evaluation." : "Deep was cancelled." }, timeout.aborted ? 504 : 499);
@@ -201,7 +204,7 @@ export async function deepPost(request: Request) {
         : error.status === 401 ? "Vercel AI Gateway rejected the API key (401). Check the key in .env.local and restart the server."
         : error.status === 403 ? `Vercel AI Gateway refused access to ${error.usage.model} (403). Check your Gateway team’s model access and available credits.`
         : "Gateway could not complete the request. Try again later.";
-      return response({ error: message, usage: error.usage, gatewayStatus: error.status, provider: "gateway", ...(process.env.NODE_ENV === "development" ? { diagnostic: developmentDiagnostic(error) } : {}) }, error.status === 429 ? 429 : 502, error.status === 429 ? 30 : undefined);
+      return response({ error: message, usage: error.usage, gatewayStatus: error.status, provider: "gateway", ...(process.env.NODE_ENV === "development" ? { diagnostic: developmentDiagnostic(error) } : {}) }, error.status === 429 ? 429 : 502, error.retryAfter);
     }
     return response({ error: "Deep could not validate the evaluation. Try a shorter answer." }, 422);
   } finally {
