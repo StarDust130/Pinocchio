@@ -8,7 +8,7 @@ Built for the SafeAI **Grounded or not** take-home. The goal is a small, trustwo
 
 ## 🚦 Current status
 
-The Wooden Notebook playground supports local TXT and text-based PDF imports, highlighted evidence, and JSON reports. Quick uses deterministic rules in the browser and text-file CLI. Semantic adds an optional model for differently worded claims in the playground. See [known limitations](docs/limitations.md).
+The Wooden Notebook playground supports local TXT and text-based PDF imports, highlighted evidence, and JSON reports. Quick uses deterministic rules in the browser and text-file CLI. Semantic adds an optional model for differently worded claims. Open Benchmark to inspect a saved held-out baseline, run the engines locally, and inspect individual failures. See the [benchmark guide](docs/benchmark.md) and [known limitations](docs/limitations.md).
 
 ## 🚀 Run locally
 
@@ -23,6 +23,7 @@ Open http://localhost:3000. Paste or upload reference material, enter an answer,
 
 ```bash
 npm run evaluate -- --reference datasets/policy.txt --answer datasets/answer.txt
+npm run benchmark -- --suite development --track end-to-end
 npm test
 npm run check
 npm run build
@@ -58,14 +59,14 @@ The CLI and playground use the same framework-independent TypeScript evaluator.
 | --- | --- |
 | ⚡ Quick | Local rules; no model or API key. |
 | 🧠 Semantic | Local rules and an opt-in NLI model in the browser. First setup needs about 123 MB for model and runtime. |
-| 🔬 Deep | Rules + hosted Jev decision model, with selective LLM escalation. |
+| 🔬 Deep | Planned. |
 
 Groundedness is the fraction of extracted factual claims that are supported. The detailed verdicts show what is contradicted, unsupported, or uncertain even when the fraction is high. An answer with zero extracted factual claims has a score of N/A.
 
 ## 🧪 Planned product
 
 - **Agent Sandbox:** real AI answers, strict/balanced/stress-test profiles, monitoring and bounded guardrails.
-- **Benchmark Lab:** human-reviewed examples, measured accuracy, false acceptance, abstention, latency and cost; inspect failures.
+- **Benchmark Lab follow-up:** human-review the gold labels and measure hosted cost once Deep is available.
 
 ## 🛠️ Stack
 
