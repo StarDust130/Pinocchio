@@ -18,7 +18,9 @@ type Permission = {
 type Fact =
   | Permission
   | ({ kind: "scalar"; key: string } & Quantity)
-  | { kind: "provision"; key: string };
+  | { kind: "provision"; key: string }
+  | { kind: "residence"; key: string; negative: boolean }
+  | { kind: "description"; key: string; subject: string; negative: boolean };
 type ParsedPassage = { span: TextSpan; fact: Fact | null };
 type Finding = Pick<
   RuleClaimResult,
@@ -49,6 +51,8 @@ const limitValue = new RegExp(
 const scalarProperty =
   /\b(?:fee|price|cost|deposit|balance|rate|limit|capacity|length|width|height|depth|weight|distance|duration|temperature|speed|total|count|number)$/iu;
 const name = /^[\p{L}\p{N}\p{M}\p{S}][\p{L}\p{N}\p{M}\p{S} -]*$/u;
+const literalSensitive =
+  /\b(?:code|password|pin|serial|identifier|variable|filename|token|case-sensitive)\b/iu;
 const ignoredTerms = new Set(
   "the and for are was were has have not may can must with from that this within only allowed days day then under into you your will per about each than more less".split(
     " ",
@@ -73,9 +77,43 @@ function simpleName(value: string): boolean {
 }
 
 function parseFact(text: string): Fact | null {
-  const body = statement(text);
-  if (directive.test(body) || unsupportedSyntax.test(body) || isCompound(body))
+  const body = statement(text)
+    .replace(/\s+/gu, " ")
+    .replace(/\bcan['’]t\b/giu, "cannot")
+    .replace(/\bdoesn['’]t\b/giu, "does not");
+  if (
+    directive.test(body) ||
+    unsupportedSyntax.test(body.replace(/!$/u, "")) ||
+    isCompound(body)
+  )
     return null;
+
+  const age = /^(.*?) is (\d{1,3}) years? old$/iu.exec(body);
+  if (age && simpleName(age[1]))
+    return {
+      kind: "scalar",
+      key: `${age[1]}:age`,
+      ...quantity(age[2], "year"),
+    };
+
+  const residence =
+    /^(.*?) (lives?|resides?|does not live|does not reside) in (.+)$/iu.exec(
+      body,
+    );
+  if (
+    residence &&
+    simpleName(residence[1]) &&
+    simpleName(residence[3]) &&
+    !actionQualifier.test(residence[3])
+  )
+    return {
+      kind: "residence",
+      key: `${residence[1]}:${residence[3]}`,
+      negative: /^does not /iu.test(residence[2]),
+    };
+
+  const description =
+    /^(.*?) (is|are) (not )?((?:an? )?[\p{L}]+(?: [\p{L}]+)?)!?$/iu.exec(body);
 
   // Separate grammar keywords from the literal subject, action and condition.
   const permission =
@@ -145,6 +183,22 @@ function parseFact(text: string): Fact | null {
     !/\bto\b/iu.test(provision[2])
   ) {
     return { kind: "provision", key: body };
+  }
+  if (
+    description &&
+    simpleName(description[1]) &&
+    simpleName(description[4]) &&
+    !literalSensitive.test(body) &&
+    !actionQualifier.test(description[4]) &&
+    !/\b(?:probably|never|always|still|allegedly)\b/iu.test(description[4])
+  ) {
+    const subject = subjectKey(description[1]);
+    return {
+      kind: "description",
+      subject,
+      key: `${subject}:${description[2].toLowerCase()}:${description[4]}`,
+      negative: Boolean(description[3]),
+    };
   }
   return null;
 }
@@ -290,6 +344,13 @@ function compare(claim: Fact | null, source: Fact | null): Proof | null {
       : "quantity-conflict";
   }
   if (
+    (claim.kind === "description" && source.kind === "description") ||
+    (claim.kind === "residence" && source.kind === "residence")
+  )
+    return claim.negative === source.negative
+      ? "exact-fact"
+      : "explicit-opposite";
+  if (
     claim.kind === "permission" &&
     source.kind === "permission" &&
     claim.condition === source.condition
@@ -323,6 +384,37 @@ const proofReasons: Record<Proof, string> = {
     "The reference explicitly states the opposite under the same conditions.",
 };
 
+function exactMatch(a: string, b: string) {
+  if (a === b) return true;
+  if (literalSensitive.test(a) || literalSensitive.test(b)) return false;
+  const space = (text: string) => text.replace(/\s+/gu, " ");
+  if (space(a) === space(b)) return true;
+  // Fold capitalization only for uncomplicated alphabetic statements.
+  const simple = (text: string) => space(text).replace(/!$/u, "");
+  const first = simple(a);
+  const second = simple(b);
+  const plain = /^[\p{L}\p{M} ]+$/u;
+  if (!plain.test(first) || !plain.test(second)) return false;
+  if (first.toUpperCase() === first || second.toUpperCase() === second)
+    return first.toLowerCase() === second.toLowerCase();
+  return (
+    first[0].toLowerCase() + first.slice(1) ===
+    second[0].toLowerCase() + second.slice(1)
+  );
+}
+
+function independentFacts(claim: Fact | null, source: Fact | null) {
+  const family = (fact: Fact | null) =>
+    fact?.kind === "residence" || fact?.kind === "description"
+      ? fact.kind
+      : fact?.kind === "scalar" && fact.key.endsWith(":age")
+        ? "age"
+        : undefined;
+  const a = family(claim);
+  const b = family(source);
+  return a !== undefined && b !== undefined && a !== b;
+}
+
 function finding(
   verdict: Finding["verdict"],
   ruleId: Finding["ruleId"],
@@ -351,7 +443,7 @@ export function verify(
   }
 
   const body = statement(text);
-  const exactEligible = fact !== null || isStandalone(text);
+  const exactEligible = fact !== null || isStandalone(text.replace(/!$/u, "."));
   const claimTerms = terms(body);
   let support: { evidence: Evidence; rule: Proof } | undefined;
   let conflict: { passage: Passage; rule: Proof } | undefined;
@@ -362,7 +454,7 @@ export function verify(
 
   for (const passage of reference) {
     const proof =
-      !passage.incomplete && exactEligible && body === passage.body
+      !passage.incomplete && exactEligible && exactMatch(body, passage.body)
         ? "exact-fact"
         : compare(fact, passage.fact);
     if (proof === "exact-fact" || proof === "comparable-quantity") {
@@ -387,7 +479,8 @@ export function verify(
       // Two positive permissions without conditions or limits can coexist.
       if (
         passage.context ||
-        sharesTopic(claimTerms, passage.terms) ||
+        (sharesTopic(claimTerms, passage.terms) &&
+          !independentFacts(fact, passage.fact)) ||
         (fact && passage.fact && fact.key === passage.fact.key)
       ) {
         related.push(passage.evidence);
@@ -427,12 +520,18 @@ export function verify(
     );
   }
   if (proof) {
-    return finding(
-      support ? "supported" : "contradicted",
-      proof.rule,
-      proofReasons[proof.rule],
-      [proof.evidence],
-    );
+    const value = /\d+(?:[,.]\d+)*/gu;
+    const actual = proof.evidence.quote.match(value);
+    const stated = text.match(value);
+    const reason =
+      proof.rule === "quantity-conflict" &&
+      actual?.length === 1 &&
+      stated?.length === 1
+        ? `The source gives ${actual[0]}, while the answer gives ${stated[0]}.`
+        : proofReasons[proof.rule];
+    return finding(support ? "supported" : "contradicted", proof.rule, reason, [
+      proof.evidence,
+    ]);
   }
   if (reference.length && absent && related.length === 0) {
     return finding(
