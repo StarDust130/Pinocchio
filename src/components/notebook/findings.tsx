@@ -30,7 +30,9 @@ function sourceName(source: Evidence, documents: ReferenceDocument[]) {
   return source.page === undefined ? name : `${name} · Page ${source.page}`;
 }
 
-function explanation({ verdict, ruleId }: ClaimResult) {
+function explanation(claim: ClaimResult, mode: EvaluationResult["mode"]) {
+  if (mode === "semantic") return claim.reason;
+  const { verdict, ruleId } = claim;
   switch (ruleId) {
     case "quantity-conflict":
       return "The amounts differ for the same fact and conditions.";
@@ -108,21 +110,36 @@ export function ResultSummary({
     >
       <div className="summary-top">
         <div role="status">
-          <h2>{heading}</h2>
-          <p className="finding-note">{detail}</p>
+          <h2>
+            {claims.length && counts.supported === claims.length
+              ? "Everything checks out."
+              : claims.length && counts.uncertain === claims.length
+                ? "Couldn’t verify this answer."
+                : heading}
+          </h2>
+          {claims.length > 0 && (
+            <p>
+              <strong>
+                {counts.supported} of {claims.length} claims verified.
+              </strong>
+            </p>
+          )}
+          {counts.supported === 0 && <p className="finding-note">{detail}</p>}
         </div>
-        <div className="score-reading" data-all-matches={groundedness === 1}>
+        <details className="technical score-reading">
+          <summary>Evaluation details</summary>
           <strong>
-            {groundedness === null ? "N/A" : formatPercent(groundedness)}
+            {groundedness === null ? "N/A" : `${groundedness * 100}%`}
           </strong>
           <div>
-            <b>Verified match</b>
+            <b>Groundedness</b>
             <small>
               {claims.length} {claims.length === 1 ? "claim" : "claims"} ·{" "}
               {duration < 1 ? "<1" : Math.round(duration)} ms
+              {result.mode === "semantic" && " · Semantic"}
             </small>
           </div>
-        </div>
+        </details>
       </div>
       <div className="score-bar" aria-hidden="true">
         {verdictOrder.map(
@@ -142,9 +159,6 @@ export function ResultSummary({
             <li key={verdict} data-verdict={verdict}>
               <span className="verdict-dot" aria-hidden="true" />
               <b>{counts[verdict]}</b> {verdicts[verdict].label}
-              {claims.length > 0 && (
-                <small> {formatPercent(counts[verdict] / claims.length)}</small>
-              )}
             </li>
           ))}
         </ul>
@@ -191,6 +205,7 @@ export function Findings({
   onCopy: (text: string) => void;
 }) {
   const { counts, claims, warnings } = result;
+  const modeName = result.mode === "quick" ? "Quick" : "Semantic";
   const availableVerdicts = verdictOrder.filter(
     (verdict) => counts[verdict] > 0,
   );
@@ -241,9 +256,11 @@ export function Findings({
               claim.ruleId === "comparable-quantity";
             const sourceLabel = !claim.evidence.length
               ? "Source evidence"
-              : claim.verdict === "uncertain"
-                ? "Source context"
-                : "What the source says";
+              : claim.verdict === "supported"
+                ? "Supporting evidence"
+                : claim.verdict === "contradicted"
+                  ? "Contradicting evidence"
+                  : "Source context";
             return (
               <li
                 key={claim.start}
@@ -274,12 +291,20 @@ export function Findings({
                 >
                   {open && (
                     <>
-                      <p className="reason">{explanation(claim)}</p>
+                      <p className="reason">
+                        {explanation(claim, result.mode)}
+                      </p>
+                      {result.mode === "semantic" && (
+                        <p className="finding-note">
+                          {claim.verifiedBy === "nli"
+                            ? "🧠 Evaluated by local AI"
+                            : claim.ruleId === "scope-unresolved" ||
+                                claim.ruleId === "compound-claim"
+                              ? "🛡️ Left unresolved by a safety check"
+                              : "⚡ Checked by rules"}
+                        </p>
+                      )}
                       <div className="claim-comparison" data-quantity={numeric}>
-                        <div className="said-block">
-                          <h4>What the AI said</h4>
-                          <blockquote>{claim.text}</blockquote>
-                        </div>
                         <div className="source-block">
                           <h4>{sourceLabel}</h4>
                           {claim.evidence.length ? (
@@ -324,7 +349,7 @@ export function Findings({
                             ))
                           ) : (
                             <p className="finding-note">
-                              Quick has no source quote for this verdict.
+                              {modeName} has no source quote for this verdict.
                             </p>
                           )}
                         </div>
@@ -332,12 +357,54 @@ export function Findings({
                       <details className="technical">
                         <summary>Technical details</summary>
                         <p>
-                          Rule <code>{claim.ruleId}</code> · Answer offsets{" "}
+                          {claim.verifiedBy === "rules" && (
+                            <>
+                              Rule <code>{claim.ruleId}</code> ·{" "}
+                            </>
+                          )}
+                          Answer offsets{" "}
                           <code>
                             {claim.start}–{claim.end}
                           </code>
                         </p>
-                        <p>{claim.reason}</p>
+                        {result.mode === "quick" && <p>{claim.reason}</p>}
+                        {claim.verifiedBy === "nli" && (
+                          <>
+                            <p>
+                              Scores are the model’s assessment of each source
+                              comparison. They can be wrong.
+                            </p>
+                            <ol className="model-assessments">
+                              {claim.assessments.map(
+                                ({ evidence, scores }, index) => (
+                                  <li
+                                    key={evidence
+                                      .map(({ passageId }) => passageId)
+                                      .join("|")}
+                                  >
+                                    <span>Comparison {index + 1}</span>
+                                    {" · "}
+                                    Entailment{" "}
+                                    {formatPercent(scores.entailment)}
+                                    {" · "}
+                                    Contradiction{" "}
+                                    {formatPercent(scores.contradiction)}
+                                    {" · "}
+                                    Neutral {formatPercent(scores.neutral)}
+                                    <br />
+                                    <small>
+                                      {evidence
+                                        .map((item) =>
+                                          sourceName(item, documents),
+                                        )
+                                        .join(", ")}
+                                    </small>
+                                  </li>
+                                ),
+                              )}
+                            </ol>
+                          </>
+                        )}
                       </details>
                     </>
                   )}
@@ -349,11 +416,17 @@ export function Findings({
       )}
       {!claims.length && (
         <p className="finding-note">
-          Quick found no factual claims to inspect in this answer.
+          {modeName} found no factual claims to inspect in this answer.
         </p>
       )}
       <details className="technical">
-        <summary>Quick notes and limitations</summary>
+        <summary>{modeName} notes and limitations</summary>
+        {result.mode === "semantic" && (
+          <p>
+            <code>{result.model.id}</code> · {result.model.dtype.toUpperCase()}{" "}
+            / WASM · revision <code>{result.model.revision.slice(0, 7)}</code>
+          </p>
+        )}
         <p>Relevance · N/A &nbsp; Completeness · N/A</p>
         <ul>
           {warnings.map((warning) => (
