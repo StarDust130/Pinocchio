@@ -24,23 +24,23 @@ const modes = [
     id: "semantic",
     name: "Semantic",
     icon: "🧠",
-    status: "Upcoming",
+    status: "Available · Local model",
     intro:
-      "Designed to check whether a differently worded claim means the same thing as the source.",
+      "Checks differently worded claims with Quick’s rules and a local language model.",
     steps: [
+      "Check with rules",
       "Find relevant passages",
       "Compare their meaning",
-      "Return a verdict or ask for review",
+      "Show evidence or ask for review",
     ],
     use: "Check an answer that paraphrases the source.",
     limit:
-      "A local model can miss a negation, a condition, or context outside the passages it sees.",
+      "The model can misread a paraphrase, and word-based search can miss relevant passages. Semantic leaves unclear conditions and quantities for review.",
     privacy:
-      "The plan uses a local model. Its first download needs internet and storage. Checks are planned to run on your device without a paid API call.",
-    source: "Pets must stay on a leash.",
-    answer: "Visitors must keep their pets leashed.",
-    output:
-      "Example of the intended result: Matches, with the leash rule as evidence.",
+      "First setup asks before downloading about 123 MB (95.9 MB for the model and up to 27 MB for the runtime). Your browser can cache the files. Documents and answers stay on your device, and checks have no per-check API cost.",
+    source: "The lobby contains an oak chair.",
+    answer: "The lobby contains furniture.",
+    output: "Matches. The local model cites the sentence about the oak chair.",
   },
   {
     id: "deep",
@@ -72,8 +72,8 @@ export default function Docs() {
       <p className="kicker">Pinocchio / Docs</p>
       <h1>Reading the evidence.</h1>
       <p>
-        Quick checks the claims in an AI answer against the reference material
-        you provide. Your sources and answer stay in your browser.
+        Pinocchio checks the claims in an AI answer against the reference
+        material you provide. Your sources and answer stay in your browser.
       </p>
       <section id="modes" className="mode-docs" aria-labelledby="modes-title">
         <h2 id="modes-title">How it works</h2>
@@ -95,10 +95,7 @@ export default function Docs() {
               <h3 id={`${mode.id}-title`}>
                 <span aria-hidden="true">{mode.icon}</span> {mode.name}
               </h3>
-              <span
-                className="mode-status"
-                data-available={mode.id === "quick"}
-              >
+              <span className="mode-status" data-available={mode.id !== "deep"}>
                 {mode.status}
               </span>
             </header>
@@ -121,9 +118,9 @@ export default function Docs() {
             </dl>
             <figure className="mode-example">
               <figcaption>
-                {mode.id === "quick"
-                  ? "Verified Quick example"
-                  : "Illustrative example · upcoming"}
+                {mode.id === "deep"
+                  ? "Illustrative example · upcoming"
+                  : `Verified ${mode.name} example`}
               </figcaption>
               <dl>
                 <dt>Reference</dt>
@@ -137,6 +134,23 @@ export default function Docs() {
           </section>
         ))}
       </section>
+      <h2>Where this can help</h2>
+      <p>
+        These synthetic examples are inspired by{" "}
+        <a href="https://frty2.ai/">frty2</a> products. They run in Pinocchio’s
+        playground and do not use or describe frty2’s systems.
+      </p>
+      <dl>
+        <dt>💬 WAWM · AI assistants</dt>
+        <dd>Support policy → customer reply → check refunds and benefits.</dd>
+        <dt>🎓 Academy · AI tutoring</dt>
+        <dd>Lesson → tutor explanation → spot misconceptions.</dd>
+        <dt>🦺 Assure · Inspection</dt>
+        <dd>
+          Written inspection notes → summary → check observations and
+          requirements.
+        </dd>
+      </dl>
       <h2>Bring your sources</h2>
       <p>
         Paste text or add up to five UTF-8 TXT or text-based PDF files. Each
@@ -148,26 +162,33 @@ export default function Docs() {
       <h2>Read each verdict</h2>
       <dl>
         <dt>Matches</dt>
-        <dd>Quick found source evidence supporting the claim.</dd>
+        <dd>The check found source evidence supporting the claim.</dd>
         <dt>Doesn’t match</dt>
-        <dd>Quick found evidence that conflicts with the claim.</dd>
+        <dd>The check found evidence that conflicts with the claim.</dd>
         <dt>No proof found</dt>
         <dd>The provided text lacks support within Quick’s rules.</dd>
         <dt>Not sure</dt>
         <dd>
-          Quick could not resolve the claim. Check its context and evidence.
+          The check could not resolve the claim. Review its context and
+          evidence.
         </dd>
       </dl>
       <p>
         The verified match percentage counts supported claims out of all claims
-        Quick extracted. At 0%, Quick verified zero matches. Answers without
-        factual claims show N/A.
+        the evaluator extracted. At 0%, the evaluator verified zero matches.
+        Answers without factual claims show N/A.
       </p>
       <h2>Inspect and export</h2>
       <p>
         Select a highlighted claim to inspect its reason, source, and exact
         passage. Download JSON to keep the report and its source addresses.
         Workspace content stays in memory for the current page.
+      </p>
+      <p>
+        In Semantic, each claim shows whether rules or the local model made the
+        finding. Technical details show model scores for each comparison. The
+        scores can be wrong and are separate from the verified match percentage.
+        If local setup fails, you can retry or run Quick immediately.
       </p>
       <Link className="primary-button" href="/">
         Open the playground
