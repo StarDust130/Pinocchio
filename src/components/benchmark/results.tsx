@@ -177,7 +177,7 @@ function Technical({ claim }: { claim: ClaimResult }) {
       </summary>
       {claim.verifiedBy === "rules" ? (
         <code>{claim.ruleId}</code>
-      ) : (
+      ) : claim.verifiedBy === "nli" ? (
         claim.assessments.map(({ evidence, scores }, index) => (
           <div key={index}>
             <p>
@@ -190,7 +190,7 @@ function Technical({ claim }: { claim: ClaimResult }) {
             ))}
           </div>
         ))
-      )}
+      ) : <p>{claim.reason}</p>}
     </details>
   );
 }
