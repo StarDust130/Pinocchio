@@ -1,0 +1,79 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { deepPost, deepStatus } from "../src/server/deep-route.ts";
+
+function status(host = "127.0.0.1:3433") {
+  return deepStatus(
+    new Request("http://" + host + "/api/deep", { headers: { host } }),
+  ).json();
+}
+
+function localEnv() {
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("VERCEL", undefined);
+  vi.stubEnv("PINOCCHIO_LOCAL_DEEP", "1");
+  vi.stubEnv("PINOCCHIO_LOCAL_DEEP_PORT", "3433");
+  vi.stubEnv("PINOCCHIO_HOSTED_ENABLED", "false");
+  vi.stubEnv("AI_GATEWAY_API_KEY", "test-setting");
+  vi.stubEnv("PINOCCHIO_JUDGE_MODEL", undefined);
+  vi.stubEnv("PINOCCHIO_EMBEDDING_MODEL", undefined);
+}
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe("Deep local availability", () => {
+  it("requires the launcher and exact loopback port when using the explicit Deep launcher", async () => {
+    localEnv();
+    expect(await status()).toMatchObject({ available: true, state: "ready" });
+    expect(await status("localhost:3433")).toMatchObject({
+      available: false,
+      state: "local-address",
+    });
+    vi.stubEnv("AI_GATEWAY_API_KEY", "your_api_key_here");
+    expect(await status()).toMatchObject({
+      available: false,
+      state: "configuration",
+    });
+    vi.stubEnv("PINOCCHIO_LOCAL_DEEP", undefined);
+    expect(await status()).toMatchObject({
+      available: false,
+      state: "local-disabled",
+    });
+  });
+
+  it("honors the environment flag through the bound development launcher only", async () => {
+    localEnv();
+    vi.stubEnv("PINOCCHIO_LOCAL_DEEP", "from-env");
+    expect(await status()).toMatchObject({
+      available: false,
+      state: "local-disabled",
+    });
+    vi.stubEnv("PINOCCHIO_HOSTED_ENABLED", "true");
+    expect(await status()).toMatchObject({ available: true, state: "ready" });
+    vi.stubEnv("PINOCCHIO_LOCAL_DEEP", undefined);
+    expect(await status()).toMatchObject({
+      available: false,
+      state: "local-disabled",
+    });
+  });
+
+  it("rejects a foreign origin, production and Vercel even with local settings", async () => {
+    localEnv();
+    const request = new Request("http://127.0.0.1:3433/api/deep", {
+      method: "POST",
+      headers: { host: "127.0.0.1:3433", origin: "http://localhost:3433" },
+    });
+    expect((await deepPost(request)).status).toBe(403);
+    vi.stubEnv("VERCEL", "1");
+    expect(await status()).toMatchObject({
+      available: false,
+      state: "disabled",
+    });
+    vi.stubEnv("VERCEL", undefined);
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("PINOCCHIO_HOSTED_ENABLED", "true");
+    expect(await status()).toMatchObject({
+      available: false,
+      state: "disabled",
+    });
+  });
+});
