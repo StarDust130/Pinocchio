@@ -9,7 +9,7 @@ import {
   Layers,
   ListChecks,
   ShieldCheck,
-  Sparkles,
+  Earth,
 } from "lucide-react";
 import { Mascot, mascotState, noseScale } from "@/components/notebook/mascot";
 import { verdicts } from "@/components/notebook/result-view";
@@ -21,7 +21,7 @@ const chapters = [
   ["sources", "Sources", FileText],
   ["verdicts", "Verdicts & export", ListChecks],
   ["benchmark", "Benchmark Lab", ChartColumn],
-  ["examples", "Use cases", Sparkles],
+  ["examples", "Use cases", Earth],
   ["privacy", "Privacy", ShieldCheck],
 ] as const;
 
