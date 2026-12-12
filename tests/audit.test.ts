@@ -1,6 +1,17 @@
 import { expect, it } from "vitest";
 import { evaluate } from "../src/engine/index.ts";
 
+it("separates a measured property from another fact sharing one topic word", () => {
+  const reference =
+    "The canopy support height is 4 metres. The canopy supplier publishes instructions.";
+  const answer = "The canopy support height is 400 cm.";
+  expect(evaluate({ reference, answer }).claims[0].verdict).toBe("supported");
+  expect(
+    evaluate({ reference: reference + " Only for the outdoor model.", answer })
+      .claims[0].verdict,
+  ).toBe("uncertain");
+});
+
 it("keeps price evidence separate from unrelated permissions about the same item", () => {
   const reference =
     "The studio pass costs €18. Buyers can print their studio pass at home.";
