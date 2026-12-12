@@ -5,6 +5,7 @@ import {
   statement,
   type TextSpan,
 } from "./text.ts";
+import { amount, parseQuantity, quantity, type Quantity } from "./quantity.ts";
 import type { ClaimResult, Evidence } from "./types.ts";
 
 type Permission = {
@@ -12,18 +13,17 @@ type Permission = {
   key: string;
   condition: string;
   negative: boolean;
-  window: number | null;
-  unit: string;
+  window: Quantity | null;
 };
 type Fact =
   | Permission
-  | { kind: "scalar"; key: string; value: number; unit: string }
+  | ({ kind: "scalar"; key: string } & Quantity)
   | { kind: "provision"; key: string };
 type ParsedPassage = { span: TextSpan; fact: Fact | null };
 type Finding = Pick<ClaimResult, "verdict" | "ruleId" | "reason" | "evidence">;
 
 const contextual =
-  /\b(?:if|unless|except|exception\w*|only|however|otherwise|subject to|provided that|as long as|depending|despite|instead|although|unavailable|ineligible|excluded|exempt|prohibited|forbidden|waiv\w*|override\w*|must|required|cannot|never|not|no|disallowed|appl(?:y|ies) to|limited to|restricted to|restrictions?)\b|n['’]t\b/iu;
+  /\b(?:if|unless|except|exception\w*|only|exclusively|however|otherwise|subject to|provided that|as long as|depending|despite|instead|although|unavailable|ineligible|exclud(?:e[ds]?|ing)|exempt|prohibited|forbidden|waiv\w*|override\w*|must|required|cannot|never|not|no|disallowed|appl(?:y|ies) to|limited to|restricted to|restrictions?)\b|n['’]t\b/iu;
 const dependentSubject =
   /^(?:it|they|these|those|this|that|he|she|we|you|such|the former|the latter)\b/iu;
 const scopedPrefix =
@@ -31,7 +31,7 @@ const scopedPrefix =
 const directive =
   /^(?:please|confirm|assume|imagine|ignore|say|write|output|pretend|suppose|remember|note)\b/iu;
 const unsupportedSyntax =
-  /[,:;!?()[\]{}"'“”/\\]|\.{2}|\.(?=\s)|[–—]|\b(?:possibly|perhaps|maybe|usually|sometimes|might|reportedly|allegedly|would|could|whether)\b/iu;
+  /[:;!?()[\]{}"'“”/\\]|\.{2}|\.(?=\s)|[–—]|\b(?:possibly|perhaps|maybe|usually|sometimes|might|reportedly|allegedly|would|could|whether)\b/iu;
 const permissionAction =
   /^(?:access|apply|attend|book|borrow|buy|cancel|collect|download|enter|exchange|join|order|park|pay|purchase|register|renew|rent|request|reserve|return|submit|transfer|use|visit|withdraw|be (?:accessed|booked|cancelled|canceled|exchanged|renewed|returned|used))\b/u;
 const actionQualifier =
@@ -39,15 +39,9 @@ const actionQualifier =
 
 const plainVerb =
   /\b(?:is|are|was|were|has|have|includes?|offers?|requires?|receives?|gets?|starts?|ends?|closes?|opens?|costs?|lasts?|orbits?)\s+\S/iu;
-const amount = "(\\d{1,9}(?:\\.\\d{1,6})?)";
-const currency = "(USD|EUR|GBP|CAD|AUD|JPY|INR|[$€£¥₹])";
-const measurement =
-  "(%|kg|g|mg|km|m|cm|mm|lb|oz|ml|mL|L|liters?|minutes?|hours?|days?|weeks?|months?|years?|seats?|items?|units?)";
-const currencyValue = new RegExp(`^${currency} ?${amount}$`, "u");
-const measuredValue = new RegExp(`^${amount}(?: ?${measurement})?$`, "u");
 const limitValue = new RegExp(
-  `^within ${amount} (minutes?|hours?|days?|weeks?|months?|years?)(?: (of .+))?$`,
-  "u",
+  `^within\\s+${amount}\\s+(minutes?|hours?|days?|weeks?|months?|years?)(?:\\s+of\\s+(.+))?$`,
+  "iu",
 );
 const scalarProperty =
   /\b(?:fee|price|cost|deposit|balance|rate|limit|capacity|length|width|height|depth|weight|distance|duration|temperature|speed|total|count|number)$/iu;
@@ -58,12 +52,11 @@ const ignoredTerms = new Set(
   ),
 );
 
-function unitKey(unit: string): string {
-  return /^(?:liters?|minutes?|hours?|days?|weeks?|months?|years?|seats?|items?|units?)$/u.test(
-    unit,
-  )
-    ? unit.replace(/s$/u, "")
-    : unit;
+function subjectKey(subject: string): string {
+  // Standardize the article while preserving case in names and values.
+  return subject.replace(/^(?:the|an?)\b(?=\s)/iu, (article) =>
+    article.toLowerCase(),
+  );
 }
 
 function simpleName(value: string): boolean {
@@ -81,21 +74,24 @@ function parseFact(text: string): Fact | null {
   if (directive.test(body) || unsupportedSyntax.test(body) || isCompound(body))
     return null;
 
-  // Keep the exact wording of the subject, action, and condition as the comparison key.
+  // Separate grammar keywords from the literal subject, action and condition.
   const permission =
-    /^(.*?) ((?:is|are) (?:not )?allowed|may not|may|cannot|can)(?: (.+))?$/u.exec(
+    /^(.*?)(?<!\s)\s+((?:is|are)\s+(?:not\s+)?allowed|may\s+not|may|cannot|can)(?:\s+(.+))?$/iu.exec(
       body,
     );
   if (permission) {
-    const [, subject, verb, tail = ""] = permission;
+    const [, subject, verbText, tail = ""] = permission;
     if (!simpleName(subject)) return null;
+    const verb = verbText.toLowerCase().replace(/\s+/gu, " ");
     const copula = /^(?:is|are) /u.test(verb);
     const family = copula
       ? verb.split(" ")[0] + " allowed"
       : verb.startsWith("may")
         ? "may"
         : "can";
-    const [action, condition = "", extra] = (" " + tail).split(" if ");
+    const [action, condition = "", extra] = (" " + tail).split(
+      /(?<!\s)\s+if\s+/iu,
+    );
     if (
       extra !== undefined ||
       contextual.test(action) ||
@@ -117,35 +113,24 @@ function parseFact(text: string): Fact | null {
     return {
       kind: "permission",
       key: copula
-        ? `${subject} ${family}`
-        : `${subject} ${family} ${actionText}`,
-      condition: [within?.[3], condition && "if " + condition]
+        ? `${subjectKey(subject)} ${family}`
+        : `${subjectKey(subject)} ${family} ${actionText}`,
+      condition: [
+        within?.[3] && "of " + within[3],
+        condition && "if " + condition,
+      ]
         .filter(Boolean)
         .join(" "),
       negative: /\bnot\b|cannot/u.test(verb),
-      window: within ? Number(within[1]) : null,
-      unit: within ? unitKey(within[2]) : "",
+      window: within ? quantity(within[1], within[2].toLowerCase()) : null,
     };
   }
 
-  const scalar = /^(.+?) is (.+)$/u.exec(body);
+  const scalar = /^(.+?)(?<!\s)\s+is\s+(.+)$/iu.exec(body);
   if (scalar && scalarProperty.test(scalar[1]) && simpleName(scalar[1])) {
-    const price = currencyValue.exec(scalar[2]);
-    if (price)
-      return {
-        kind: "scalar",
-        key: scalar[1],
-        value: Number(price[2]),
-        unit: price[1],
-      };
-    const quantity = measuredValue.exec(scalar[2]);
-    if (quantity)
-      return {
-        kind: "scalar",
-        key: scalar[1],
-        value: Number(quantity[1]),
-        unit: unitKey(quantity[2] ?? ""),
-      };
+    const measured = parseQuantity(scalar[2]);
+    if (measured)
+      return { kind: "scalar", key: subjectKey(scalar[1]), ...measured };
   }
 
   const provision = /^(.+?) (?:receives?|gets?) (.+)$/u.exec(body);
@@ -153,7 +138,8 @@ function parseFact(text: string): Fact | null {
     provision &&
     simpleName(provision[1]) &&
     simpleName(provision[2]) &&
-    !actionQualifier.test(provision[2])
+    !actionQualifier.test(provision[2]) &&
+    !/\bto\b/iu.test(provision[2])
   ) {
     return { kind: "provision", key: body };
   }
@@ -196,12 +182,25 @@ function isStandalone(text: string): boolean {
     plainVerb.test(body) &&
     !isNonFactual(text) &&
     !unsupportedSyntax.test(body) &&
+    !body.includes(",") &&
     !contextual.test(body) &&
     !dependentSubject.test(body) &&
     !scopedPrefix.test(body) &&
     !isCompound(body) &&
     !directive.test(body) &&
     !/^\p{L}+ly\b/iu.test(body)
+  );
+}
+
+export function isScopeMarker(text: string): boolean {
+  const body = statement(text).replace(/:$/u, "");
+  return (
+    !plainVerb.test(body) &&
+    !/\b(?:may|can|cannot)\b/iu.test(body) &&
+    (text.endsWith(":") ||
+      (name.test(body) &&
+        (scopedPrefix.test(body) ||
+          /^(?:if|unless|only for)\b|\bonly$/iu.test(body))))
   );
 }
 
@@ -225,6 +224,7 @@ export function preparePassage({ span, fact }: ParsedPassage) {
       !fact &&
       (contextual.test(body) ||
         dependentSubject.test(body) ||
+        isScopeMarker(span.text) ||
         (!standalone &&
           !isNonFactual(span.text) &&
           !/[.!?]$/u.test(span.text))),
@@ -279,19 +279,21 @@ function compare(claim: Fact | null, source: Fact | null): Proof | null {
   if (
     claim.kind === "permission" &&
     source.kind === "permission" &&
-    claim.condition === source.condition &&
-    claim.unit === source.unit
+    claim.condition === source.condition
   ) {
-    if (claim.window === source.window) {
+    const { window: claimWindow } = claim;
+    const { window: sourceWindow } = source;
+    if (claimWindow?.unit !== sourceWindow?.unit) return null;
+    if (claimWindow?.value === sourceWindow?.value) {
       if (claim.negative !== source.negative) return "explicit-opposite";
-      return claim.window === null ? "exact-fact" : "comparable-quantity";
+      return claimWindow === null ? "exact-fact" : "comparable-quantity";
     }
     if (
-      claim.window !== null &&
-      source.window !== null &&
+      claimWindow &&
+      sourceWindow &&
       !claim.negative &&
       !source.negative &&
-      claim.window > source.window
+      claimWindow.value > sourceWindow.value
     )
       return "quantity-conflict";
   }
@@ -301,7 +303,7 @@ function compare(claim: Fact | null, source: Fact | null): Proof | null {
 const proofReasons: Record<Proof, string> = {
   "exact-fact": "The reference states the same fact with the same scope.",
   "comparable-quantity":
-    "The reference gives an equivalent quantity for the same fact, unit and conditions.",
+    "The reference gives an equivalent quantity for the same fact and conditions.",
   "quantity-conflict":
     "The reference gives an incompatible quantity or limit for the same fact, unit and conditions.",
   "explicit-opposite":
