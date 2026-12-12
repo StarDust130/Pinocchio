@@ -46,21 +46,23 @@ Phase 1 was verified with the full test suite, typecheck, lint, production build
 
 **Explain it yourself:** Why parse PDFs in the browser? Where is the user's data? What is lost on refresh or clearing browser storage?
 
-## 🧠 Phase 3 — Semantic mode
+## ✅ Phase 3 — Semantic mode (complete)
 
 **Learn:** NLI (entailment, contradiction, neutral), retrieval versus verification, model confidence.
 
-- [ ] Verify installed Transformers.js API, model license, pinned revision, label mapping and actual quantized download size. Proposed model: Xenova/nli-deberta-v3-xsmall (~87 MB weights, plus files).
-- [ ] Optional download dialog, real progress, cancellation and cache handling. Use a Web Worker for browser inference; separate Node adapter for CLI benchmarks if supported.
-- [ ] Run NLI on claim + relevant evidence (premise/hypothesis order). Respect model token limits; preserve exceptions and avoid silent truncation.
-- [ ] Compare semantic and rule outputs; abstain on conflicts or weak evidence. Choose thresholds on validation data, not held-out results.
-- [ ] Handle download/inference failure with an explicit warning and optional Quick fallback. Never label a fallback as Semantic.
+- ✅ Verified Transformers.js 4.3.2 with pinned Xenova DeBERTa Q8, its upstream Apache-2.0 license, label mapping, and asset sizes.
+- ✅ Added an opt-in dialog, model file progress, cancellation and cache reuse. A dedicated browser worker runs single-threaded CPU/WASM and releases the model on mode changes. The Node benchmark adapter is deferred.
+- ✅ Ran paired NLI on source passages and original claims, with context checks, original evidence offsets, and a 512-token limit without truncation.
+- ✅ Preserved reliable rules results, reconsidered narrow absent-topic cases, and abstained on unresolved scope and competing scores. Used separate validation examples and production smoke cases.
+- ✅ Added retry and explicit Quick fallback for local model errors. Reports identify the actual mode and model.
 
-**Done when:** real NLI executes on unseen paraphrases, browser stays responsive, mode and model metadata are accurate, and offline Quick remains available. Record measured performance; no assumption that NLI is better.
+**Verified:** Production build, 118 unit and regression tests, 14 Playwright flows including real local inference and cache reuse, and the Quick CLI example. The production smoke test exercised paraphrase, direction, contradiction, withheld approval, and the token limit. See [Semantic limits and measurements](limitations.md#semantic-verification-limits) for hardware and known misses.
 
 **Explain it yourself:** Why does NLI differ from embeddings? Why is neutral not always proof of unsupported? Why do we need calibration?
 
 ## 🔬 Phase 4 — Deep mode and decision policy
+
+Future example idea: load PDF, TXT and Markdown bundles together to show longer references and cross-document reasoning.
 
 **Learn:** Specialized decision APIs, LLM judges, structured outputs, cost and failure handling.
 
