@@ -1,6 +1,6 @@
 import type { DeepResult, DeepUsage, EvaluationInput, Evidence, SourceText } from "../engine/types";
 import { INPUT_LIMITS } from "../engine/evaluate";
-import { fullReferenceFits, judgmentFits, serializeJudgment, statements, summarizeClaims } from "./judge";
+import { fitRetrievedEvidence, fullReferenceFits, statements, summarizeClaims } from "./judge";
 import {
   DEEP_LIMITS, EMBEDDING_DIMENSIONS, INDEX_VERSION, passageId, validEvidence, type DeepRequest,
 } from "./contracts";
@@ -229,6 +229,8 @@ export class DeepSession {
       throw new Error("Deep supports five active documents and 300 combined PDF pages.");
     const full = fullReferenceFits(sources, answer, atomic);
     const sparsePages = sources.filter(({ extraction }) => extraction === "sparse").length;
+    const imagePages = sources.filter(({ extraction }) => extraction === "image").length;
+    const partialPdf = sparsePages + imagePages > 0;
     if (full && prepareOnly) return null;
     if (!prepareOnly && !keywordOnly && this.needsPreparation(sources, answer, atomic)) throw new Error("Prepare the search index before checking claims.");
     const preparationUsage: DeepUsage[] = [];
@@ -239,11 +241,13 @@ export class DeepSession {
     let queries: string[] = [];
     let strategy: DeepResult["retrieval"]["strategy"] = "full";
     const warnings: string[] = [];
+    if (imagePages) warnings.push(`${imagePages} PDF page(s) contain images. Deep checks the extracted text. Review the images in the original PDF.`);
+    if (sources.some(({ page }) => page !== undefined)) warnings.push("PDF checks use extracted text. Verify visual details, complex tables, and column reading order in the original.");
     if (sparsePages) warnings.push(`${sparsePages} PDF page(s) contain very little extractable text. Check the original for scans, diagrams or missing content.`);
     const indexes: PreparedIndex[] = [];
     let vectors: Float32Array | undefined;
     const base = { answer, atomic, consent: true as const };
-    const fullRequest: DeepRequest = { ...base, operation: "full", partialReference: sparsePages ? true : undefined,
+    const fullRequest: DeepRequest = { ...base, operation: "full", partialReference: partialPdf ? true : undefined,
       sources: sources.filter(({ text }) => text.trim()).map(({ sourceId, page, text }) => ({ sourceId, page, text })) };
     if (!full) {
       const started = performance.now();
@@ -325,12 +329,7 @@ export class DeepSession {
           })) throw new Error("Deep’s findings did not match the original local sources. Run the check again.");
       return checked;
     };
-    function fit(evidence: Evidence[]) {
-      while (evidence.length && !judgmentFits(serializeJudgment({ answer, atomic, coverage: "retrieved", evidence }))) {
-        evidence = evidence.slice(0, Math.floor(evidence.length * 0.75));
-      }
-      return evidence;
-    }
+    const fit = (evidence: Evidence[]) => fitRetrievedEvidence({ answer, atomic, coverage: "retrieved", evidence }, sources);
     stage?.("Checking claims…");
     const request = full ? fullRequest : { ...base, operation: "retrieved" as const, evidence: fit(offer) };
     let result = await check(request);
@@ -346,7 +345,7 @@ export class DeepSession {
           const wider = fit(await work<Evidence[]>({ type: "search", indexes, queries, vectors, expanded: true }, signal));
           const previous = new Set(request.evidence.map(({ passageId }) => passageId));
           const addsEvidence = wider.some(({ passageId }) => !previous.has(passageId));
-          if (!sparsePages && fullReferenceFits(sources, answer, atomic, true)) {
+          if (!partialPdf && fullReferenceFits(sources, answer, atomic, true)) {
             followUp = fullRequest;
             widerEvidence = true;
           } else if (addsEvidence) {
