@@ -12,6 +12,8 @@ export function SourcePanel({
   documents,
   view,
   evidence,
+  flashEvidence,
+  flashToken,
   verdict,
   busy,
   progress,
@@ -26,6 +28,8 @@ export function SourcePanel({
   documents: ReferenceDocument[];
   view: SourceAddress | null;
   evidence?: Evidence;
+  flashEvidence?: Evidence;
+  flashToken: number;
   verdict?: Verdict;
   busy: boolean;
   progress: ImportProgress | null;
@@ -53,15 +57,22 @@ export function SourcePanel({
     text.slice(evidence.start, evidence.end) === evidence.quote
       ? evidence
       : undefined;
+  const shouldFlash =
+    !!selected && flashEvidence?.passageId === selected.passageId;
 
   useEffect(() => {
     if (highlight.current) {
       const mark = highlight.current;
-      const sheet = mark.closest(".text-sheet");
-      if (sheet && mark.offsetTop > sheet.clientHeight - 36)
-        sheet.scrollTop = mark.offsetTop - 30;
+      const sheet = mark.closest<HTMLElement>(".source-text");
+      if (sheet) {
+        const top = Math.max(
+          0,
+          mark.offsetTop - sheet.clientHeight / 2 + mark.offsetHeight / 2,
+        );
+        sheet.scrollTo({ top, behavior: "smooth" });
+      }
     }
-  }, [selected]);
+  }, [selected, flashToken]);
 
   return (
     <section
@@ -208,7 +219,12 @@ export function SourcePanel({
               {selected ? (
                 <>
                   {text.slice(0, selected.start)}
-                  <mark ref={highlight} data-verdict={verdict}>
+                  <mark
+                    key={`${selected.passageId}-${flashToken}`}
+                    ref={highlight}
+                    className={shouldFlash ? "evidence-flash" : undefined}
+                    data-verdict={verdict}
+                  >
                     {text.slice(selected.start, selected.end)}
                   </mark>
                   {text.slice(selected.end)}
