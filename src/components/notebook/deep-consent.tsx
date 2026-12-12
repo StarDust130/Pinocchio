@@ -62,8 +62,8 @@ export function DeepConsent({
             </Investigator>
           </div>
           <Dialog.Description>
-            Deep sends relevant document and answer text to cloud AI for
-            verification.
+            Deep sends your answer and document text to cloud AI. Preparing
+            large documents may send all extracted text.
           </Dialog.Description>
           <RememberDocuments checked={remember} onChange={setRemember} />
           <div className="semantic-dialog-actions">
