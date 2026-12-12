@@ -1,0 +1,85 @@
+import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
+
+export async function readPdf(
+  bytes: ArrayBuffer,
+  characterLimit: number,
+  pageLimit: number,
+  signal: AbortSignal,
+  progress: (page: number, pages: number) => void,
+) {
+  GlobalWorkerOptions.workerSrc = new URL(
+    "pdfjs-dist/build/pdf.worker.min.mjs",
+    import.meta.url,
+  ).toString();
+  const task = getDocument({
+    data: new Uint8Array(bytes),
+    stopAtErrors: true,
+    disableFontFace: true,
+  });
+  let cleanup: Promise<void> | undefined;
+  const destroy = () => (cleanup ??= task.destroy().catch(() => {}));
+  const abort = () => {
+    void destroy();
+  };
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    signal.throwIfAborted();
+    const pdf = await task.promise;
+    if (pdf.numPages > pageLimit)
+      throw new Error("Combined PDFs exceed the 50-page limit.");
+    const pages: { number: number; text: string }[] = [];
+    for (let number = 1; number <= pdf.numPages; number++) {
+      signal.throwIfAborted();
+      progress(number, pdf.numPages);
+      const page = await pdf.getPage(number);
+      const reader = page
+        .streamTextContent({ disableNormalization: true })
+        .getReader();
+      const parts: string[] = [];
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          for (const item of value.items) {
+            if (!("str" in item) || (!item.str && !item.hasEOL)) continue;
+            const text = item.str + (item.hasEOL ? "\n" : item.str ? " " : "");
+            characterLimit -= text.length;
+            if (characterLimit < 0)
+              throw new Error(
+                "Combined source text exceeds 50,000 characters. Remove or shorten a source.",
+              );
+            parts.push(text);
+          }
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+        page.cleanup();
+      }
+      const text = parts.join("").trimEnd();
+      if (!text.trim()) {
+        throw new Error(
+          `Page ${number} has no extractable text. Try a text-based PDF with text on every page. OCR is unavailable.`,
+        );
+      }
+      pages.push({ number, text });
+    }
+    return pages;
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof Error && error.name === "PasswordException") {
+      throw new Error(
+        "This PDF is password protected. Upload an unlocked copy.",
+      );
+    }
+    if (
+      error instanceof Error &&
+      /^(Combined |Page \d+ has no)/u.test(error.message)
+    )
+      throw error;
+    throw new Error("This PDF could not be read. Try a valid text-based PDF.");
+  } finally {
+    signal.removeEventListener("abort", abort);
+    await destroy();
+  }
+}
