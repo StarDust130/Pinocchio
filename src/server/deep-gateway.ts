@@ -1,9 +1,23 @@
+import { z } from "zod";
 import { createGateway } from "@ai-sdk/gateway";
 import { embedMany, generateText, NoOutputGeneratedError, Output } from "ai";
 import { DEEP_LIMITS, EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, JUDGE_MODEL } from "../deep/contracts.ts";
 import { judgmentSchema, SYSTEM_PROMPT, type JudgeInput } from "../deep/judge.ts";
 import { normalizedVectors } from "../deep/retrieval.ts";
 import type { DeepUsage } from "../engine/types.ts";
+
+// Gemini compiles this schema into a grammar. Enforce length and offset
+// bounds with the stricter judgmentSchema after generation.
+const claimFields = judgmentSchema.shape.claims.element.shape;
+export const gatewayJudgmentSchema = z.object({
+  claims: z.array(z.object({
+    text: z.string(),
+    start: z.number().int(),
+    verdict: claimFields.verdict,
+    evidenceIds: z.array(z.string()),
+    reason: z.string(),
+  })),
+});
 
 export function gatewayConfigured() {
   const key = process.env.AI_GATEWAY_API_KEY?.trim();
@@ -13,7 +27,7 @@ export function gatewayConfigured() {
 }
 
 export class GatewayFailure extends Error {
-  constructor(readonly status: number, readonly usage: DeepUsage, cause?: unknown) {
+  constructor(readonly status: number, readonly usage: DeepUsage, readonly operation: "embed" | "judge", cause?: unknown) {
     super("Gateway request failed.", { cause });
   }
 }
@@ -23,7 +37,7 @@ function amount(value: unknown): number | null {
   return typeof number === "number" && Number.isFinite(number) && number >= 0 ? number : null;
 }
 
-function measuredGateway(model: string) {
+function measuredGateway(model: string, operation: GatewayFailure["operation"]) {
   const started = performance.now();
   let calls = 0;
   const apiKey = process.env.AI_GATEWAY_API_KEY?.trim();
@@ -43,13 +57,13 @@ function measuredGateway(model: string) {
     gateway, usage,
     fail(cause: unknown): never {
       const status = cause && typeof cause === "object" && "statusCode" in cause ? cause.statusCode : undefined;
-      throw new GatewayFailure(typeof status === "number" ? status : 502, usage(), cause);
+      throw new GatewayFailure(typeof status === "number" ? status : 502, usage(), operation, cause);
     },
   };
 }
 
 export async function embedDeep(values: string[], abortSignal: AbortSignal) {
-  const meter = measuredGateway(EMBEDDING_MODEL);
+  const meter = measuredGateway(EMBEDDING_MODEL, "embed");
   try {
     const result = await embedMany({
       model: meter.gateway.embeddingModel(EMBEDDING_MODEL),
@@ -64,7 +78,7 @@ export async function embedDeep(values: string[], abortSignal: AbortSignal) {
 }
 
 export async function judgeDeep(input: JudgeInput, abortSignal: AbortSignal) {
-  const meter = measuredGateway(JUDGE_MODEL);
+  const meter = measuredGateway(JUDGE_MODEL, "judge");
   try {
     const result = await generateText({
       model: meter.gateway(JUDGE_MODEL), system: SYSTEM_PROMPT,
@@ -74,7 +88,7 @@ export async function judgeDeep(input: JudgeInput, abortSignal: AbortSignal) {
           id: passageId, document: sourceId, page, start, end, text: quote,
         })),
       }),
-      output: Output.object({ schema: judgmentSchema }), abortSignal, maxRetries: 0,
+      output: Output.object({ schema: gatewayJudgmentSchema }), abortSignal, maxRetries: 0,
       maxOutputTokens: DEEP_LIMITS.outputTokens,
       providerOptions: {
         google: { thinkingConfig: { thinkingBudget: 0 } },
