@@ -191,7 +191,7 @@ export function validateCases(items: readonly BenchmarkCase[]) {
   }
 }
 
-export async function fingerprint(items: readonly BenchmarkCase[]) {
+export async function fingerprint(items: readonly unknown[]) {
   const hash = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(JSON.stringify(items)),
