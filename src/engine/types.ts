@@ -64,6 +64,7 @@ export type NliScores = Record<
 
 export type ClaimResult =
   | RuleClaimResult
+  | DeepClaimResult
   | (ClaimFinding & {
       verifiedBy: "nli";
       ruleId?: never;
@@ -87,4 +88,36 @@ export interface SemanticResult extends ResultSummary {
   model: { id: string; revision: string; dtype: "q8"; device: "wasm" };
 }
 
-export type EvaluationResult = QuickResult | SemanticResult;
+export interface DeepClaimResult extends ClaimFinding {
+  id: string;
+  verifiedBy: "judge";
+  ruleId?: never;
+  unresolved?: true;
+}
+
+export interface DeepUsage {
+  model: string;
+  providerRequests: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  costUsd: number | null;
+  durationMs: number;
+}
+
+export interface DeepResult extends ResultSummary {
+  mode: "deep";
+  claims: DeepClaimResult[];
+  decision: "accept" | "reject" | "review";
+  coverage: "full" | "retrieved";
+  promptVersion: string;
+  usage: DeepUsage[];
+  retrieval: {
+    ranges: Omit<Evidence, "quote">[];
+    strategy: "full" | "lexical" | "hybrid";
+    preparationMs: number;
+    preparationUsage: DeepUsage[];
+    expanded: boolean;
+  };
+}
+
+export type EvaluationResult = QuickResult | SemanticResult | DeepResult;
