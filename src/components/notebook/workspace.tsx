@@ -548,18 +548,6 @@ export function Workspace({
         mode === "deep",
         reusable,
       );
-      if (mode === "deep") {
-        const prepared = await session();
-        for (const document of added) {
-          controller.signal.throwIfAborted();
-          setProgress({ name: document.name, stage: "Preparing" });
-          await prepared.prepare(
-            referenceSources("", [document]),
-            controller.signal,
-            persistent,
-          );
-        }
-      }
       if (operation.current !== controller) return;
       const nextDocuments = [...retained, ...added];
       keepDeepDocuments(nextDocuments);
@@ -570,7 +558,7 @@ export function Workspace({
           ? undefined
           : activeChallenge,
         notice:
-          added.length === 1
+          mode === "deep" ? "Text ready." : added.length === 1
             ? `${added[0].name} is ready.`
             : `${added.length} files are ready.`,
       });
@@ -834,7 +822,7 @@ export function Workspace({
       )
         return;
       if (!result) {
-        update({ notice: "Search index ready. You can now check claims." });
+        update({ notice: "Hybrid ready. You can now check claims." });
         return;
       }
       const duration = evaluationTimestamp() - start;
