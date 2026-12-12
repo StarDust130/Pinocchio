@@ -31,11 +31,10 @@ function sourceName(source: Evidence, documents: ReferenceDocument[]) {
 }
 
 function explanation(claim: ClaimResult, mode: EvaluationResult["mode"]) {
-  if (mode === "semantic") return claim.reason;
+  if (mode === "semantic" || claim.ruleId === "quantity-conflict")
+    return claim.reason;
   const { verdict, ruleId } = claim;
   switch (ruleId) {
-    case "quantity-conflict":
-      return "The amounts differ for the same fact and conditions.";
     case "comparable-quantity":
       return "The amounts are equivalent.";
     case "exact-fact":
@@ -53,6 +52,20 @@ function explanation(claim: ClaimResult, mode: EvaluationResult["mode"]) {
         ? "Quick didn’t find proof for this claim in the supplied sources."
         : "Quick couldn’t determine whether the source supports this claim.";
   }
+}
+
+function highlightDifference(text: string, claim: ClaimResult) {
+  if (claim.ruleId !== "quantity-conflict") return text;
+  const amounts = [...text.matchAll(/\d+(?:[.,]\d+)*/gu)];
+  if (amounts.length !== 1) return text;
+  const [{ 0: amount, index }] = amounts;
+  return (
+    <>
+      {text.slice(0, index)}
+      <mark className="fact-difference">{amount}</mark>
+      {text.slice(index + amount.length)}
+    </>
+  );
 }
 
 export function AnnotatedAnswer({
@@ -101,7 +114,7 @@ export function ResultSummary({
   onDownload: () => void;
 }) {
   const { counts, groundedness, claims } = result;
-  const { heading, detail } = resultSummary(result);
+  const { emoji, heading, detail } = resultSummary(result);
   return (
     <section
       id="result-summary"
@@ -111,11 +124,8 @@ export function ResultSummary({
       <div className="summary-top">
         <div role="status">
           <h2>
-            {claims.length && counts.supported === claims.length
-              ? "Everything checks out."
-              : claims.length && counts.uncertain === claims.length
-                ? "Couldn’t verify this answer."
-                : heading}
+            {emoji && <span aria-hidden="true">{emoji} </span>}
+            {heading}
           </h2>
           {claims.length > 0 && (
             <p>
@@ -124,22 +134,15 @@ export function ResultSummary({
               </strong>
             </p>
           )}
-          {counts.supported === 0 && <p className="finding-note">{detail}</p>}
+          {detail && <p className="finding-note">{detail}</p>}
         </div>
-        <details className="technical score-reading">
-          <summary>Evaluation details</summary>
-          <strong>
-            {groundedness === null ? "N/A" : `${groundedness * 100}%`}
-          </strong>
-          <div>
-            <b>Groundedness</b>
-            <small>
-              {claims.length} {claims.length === 1 ? "claim" : "claims"} ·{" "}
-              {duration < 1 ? "<1" : Math.round(duration)} ms
-              {result.mode === "semantic" && " · Semantic"}
-            </small>
-          </div>
-        </details>
+        {result.mode === "semantic" &&
+          groundedness !== null &&
+          !counts.uncertain && (
+            <p className="supported-share">
+              {formatPercent(groundedness)} supported
+            </p>
+          )}
       </div>
       <div className="score-bar" aria-hidden="true">
         {verdictOrder.map(
@@ -155,14 +158,36 @@ export function ResultSummary({
       </div>
       <div className="summary-footer">
         <ul className="verdict-list" aria-label="Verdict breakdown">
-          {verdictOrder.map((verdict) => (
-            <li key={verdict} data-verdict={verdict}>
-              <span className="verdict-dot" aria-hidden="true" />
-              <b>{counts[verdict]}</b> {verdicts[verdict].label}
-            </li>
-          ))}
+          {verdictOrder
+            .filter((verdict) => counts[verdict] > 0)
+            .map((verdict) => (
+              <li key={verdict} data-verdict={verdict}>
+                <span aria-hidden="true">{verdicts[verdict].emoji}</span>
+                <b>{counts[verdict]}</b> {verdicts[verdict].label}
+              </li>
+            ))}
         </ul>
         <div className="summary-actions">
+          <details className="technical evaluation-details">
+            <summary>Evaluation details</summary>
+            <p>
+              Groundedness{" "}
+              {groundedness === null
+                ? "N/A"
+                : `${formatPercent(groundedness)} (${counts.supported}/${claims.length})`}
+            </p>
+            <p>
+              {result.mode === "semantic" ? "Semantic" : "Quick"} ·{" "}
+              {Math.round(duration)} ms
+            </p>
+            <ul>
+              {verdictOrder.map((verdict) => (
+                <li key={verdict}>
+                  {verdicts[verdict].label} · {counts[verdict]}
+                </li>
+              ))}
+            </ul>
+          </details>
           {claims.length > 0 && (
             <a className="text-button review-link" href="#evidence-inspector">
               Review claims
@@ -219,7 +244,7 @@ export function Findings({
       aria-labelledby="findings-title"
     >
       <div className="findings-header">
-        <h2 id="findings-title">Here’s what we found.</h2>
+        <h2 id="findings-title">Review claims</h2>
         {availableVerdicts.length > 1 && (
           <div
             className="verdict-filters"
@@ -279,8 +304,9 @@ export function Findings({
                     <span className="claim-verdict">
                       <span aria-hidden="true">{emoji}</span> {label}
                     </span>
-                    <span className="claim-title">{claim.text}</span>
-                    <span className="claim-number">Claim {index + 1}</span>
+                    <span className="claim-title">
+                      {highlightDifference(claim.text, claim)}
+                    </span>
                     <ChevronDown size={17} aria-hidden="true" />
                   </button>
                 </h3>
@@ -294,16 +320,6 @@ export function Findings({
                       <p className="reason">
                         {explanation(claim, result.mode)}
                       </p>
-                      {result.mode === "semantic" && (
-                        <p className="finding-note">
-                          {claim.verifiedBy === "nli"
-                            ? "🧠 Evaluated by local AI"
-                            : claim.ruleId === "scope-unresolved" ||
-                                claim.ruleId === "compound-claim"
-                              ? "🛡️ Left unresolved by a safety check"
-                              : "⚡ Checked by rules"}
-                        </p>
-                      )}
                       <div className="claim-comparison" data-quantity={numeric}>
                         <div className="source-block">
                           <h4>{sourceLabel}</h4>
@@ -313,7 +329,9 @@ export function Findings({
                                 className="evidence-quote"
                                 key={evidence.passageId}
                               >
-                                <blockquote>{evidence.quote}</blockquote>
+                                <blockquote>
+                                  {highlightDifference(evidence.quote, claim)}
+                                </blockquote>
                                 <figcaption>
                                   <button
                                     type="button"
@@ -324,7 +342,10 @@ export function Findings({
                                     }
                                   >
                                     <span>
-                                      {sourceName(evidence, documents)}
+                                      View original evidence{" "}
+                                      <small>
+                                        · {sourceName(evidence, documents)}
+                                      </small>
                                     </span>{" "}
                                     <ArrowUpRight
                                       size={14}
@@ -367,7 +388,11 @@ export function Findings({
                             {claim.start}–{claim.end}
                           </code>
                         </p>
-                        {result.mode === "quick" && <p>{claim.reason}</p>}
+                        <p>
+                          {claim.verifiedBy === "nli"
+                            ? "Evaluated by the local model."
+                            : "Checked by rules."}
+                        </p>
                         {claim.verifiedBy === "nli" && (
                           <>
                             <p>
@@ -399,6 +424,11 @@ export function Findings({
                                         )
                                         .join(", ")}
                                     </small>
+                                    {evidence.map((item) => (
+                                      <blockquote key={item.passageId}>
+                                        {item.quote}
+                                      </blockquote>
+                                    ))}
                                   </li>
                                 ),
                               )}
