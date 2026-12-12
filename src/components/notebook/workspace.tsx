@@ -186,8 +186,10 @@ const subscribeToHydration = () => () => {};
 
 export function Workspace({
   scenario,
+  initialExample,
   expectedOutcomes,
 }: {
+  initialExample?: { id: string; reference: string; answer: string };
   scenario?: { answer: string; documents: ReferenceDocument[] };
   expectedOutcomes: {
     semantic: Record<string, ExpectedOutcome>;
@@ -202,7 +204,7 @@ export function Workspace({
   const [mode, setMode] = useState<ActiveMode>("quick");
   const [notebooks, setNotebooks] = useState<Record<ActiveMode, NotebookState>>(
     () => ({
-      quick: scenario ? { ...notebook(false), ...scenario } : notebook(),
+      quick: scenario ? { ...notebook(false), ...scenario } : initialExample ? { ...notebook(false), reference: initialExample.reference, presetReference: initialExample.reference, answer: initialExample.answer, example: initialExample.id } : notebook(),
       semantic: notebook(),
       deep: notebook(false),
     }),
