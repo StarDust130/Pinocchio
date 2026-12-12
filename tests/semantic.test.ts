@@ -6,6 +6,39 @@ const entailment = { entailment: 0.98, contradiction: 0.01, neutral: 0.01 };
 const contradiction = { entailment: 0.01, contradiction: 0.98, neutral: 0.01 };
 const neutral = { entailment: 0.01, contradiction: 0.01, neutral: 0.98 };
 
+it.each([
+  ["Iris paints landscapes.", "Jasper paints landscapes."],
+  [
+    "The tool box contains a file and a ruler.",
+    "The tool box contains a drill.",
+  ],
+])(
+  "does not mistake a new detail for a contradiction (%s)",
+  async (reference, answer) => {
+    expect(
+      (await evaluateSemantic({ reference, answer }, async () => contradiction))
+        .claims[0].verdict,
+    ).toBe("unsupported");
+  },
+);
+
+it("uses the same unit conversions as Quick when checking a paraphrase", async () => {
+  const reference = "The poster measures 2 metres across.";
+  const answer = "The poster is 200 cm wide.";
+  expect(
+    (await evaluateSemantic({ reference, answer }, async () => entailment))
+      .claims[0].verdict,
+  ).toBe("supported");
+  expect(
+    (
+      await evaluateSemantic(
+        { reference, answer: answer.replace("200", "201") },
+        async () => entailment,
+      )
+    ).claims[0].verdict,
+  ).toBe("uncertain");
+});
+
 it("checks a short reference even when the correct passage shares no terms", async () => {
   const score = vi.fn(async (premise: string) =>
     premise.startsWith("Bicycles") ? entailment : neutral,
