@@ -1589,7 +1589,8 @@ summary {
   padding: 0;
   border-block-start: 2px solid var(--decision-ink, var(--missing));
 }
-.deep-summary[data-decision="accept"] { --decision-ink: var(--match); }
+.deep-summary[data-decision="accept"],
+.deep-summary[data-decision="supported"] { --decision-ink: var(--match); }
 .deep-summary[data-decision="reject"] { --decision-ink: var(--mismatch); }
 .deep-summary[data-decision="review"] { --decision-ink: var(--missing); }
 .deep-summary-top {
