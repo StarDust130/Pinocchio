@@ -32,6 +32,7 @@ function retrySeconds(value: string | null) {
 function measuredGateway(model: string, operation: GatewayFailure["operation"], signal: AbortSignal, reserve?: () => void) {
   const started = performance.now();
   let calls = 0;
+  let retryMs = 0;
   let retryAfter: number | undefined;
   let budgetError: unknown;
   const apiKey = process.env.AI_GATEWAY_API_KEY?.trim();
@@ -56,12 +57,13 @@ function measuredGateway(model: string, operation: GatewayFailure["operation"], 
           if (!detail || /quota|exhausted|billing|credit|spend|payment/iu.test(detail)) return reply;
         }
         await reply.body?.cancel();
+        retryMs += backoff;
         await sleep(backoff, undefined, { signal });
       }
     },
   });
   const usage = (input?: number, output?: number, cost?: unknown, actual = model): DeepUsage => ({
-    model: actual, provider: "gateway", operation, providerRequests: calls, durationMs: performance.now() - started,
+    model: actual, provider: "gateway", operation, providerRequests: calls, retryMs, durationMs: performance.now() - started,
     inputTokens: amount(input), outputTokens: amount(output), costUsd: amount(cost),
   });
   return {
