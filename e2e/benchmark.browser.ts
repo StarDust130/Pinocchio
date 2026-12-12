@@ -165,7 +165,7 @@ test("runs Semantic in the browser and reuses the cached model on a second run",
   await choose(page, "Run scenario", "Pet sitter note");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Run benchmark" }).click();
-  await page.getByRole("button", { name: "Load local model" }).click();
+  await page.getByRole("button", { name: "Download model" }).click();
   await expect(page.getByText(/Fresh local measurement/)).toContainText(
     "completed",
     { timeout: 150_000 },
