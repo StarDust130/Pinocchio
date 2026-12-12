@@ -11,6 +11,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      # The bundled CPU runtime is sufficient for CI; skip the optional CUDA download.
       - run: npm ci
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
       - run: npm run check
       - run: npm run build
