@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   ArrowRight,
   ClipboardPaste,
   Copy,
   Eraser,
+  ScanSearch,
   type LucideIcon,
 } from "lucide-react";
 import { Tooltip } from "@base-ui/react/tooltip";
@@ -25,7 +26,7 @@ import {
   type ReferenceDocument,
 } from "@/lib/documents";
 import { hasCachedSemanticModel, modelBytes } from "@/engine/semantic-model";
-import { DEEP_LIMITS } from "@/deep/contracts";
+import { byteLength, DEEP_LIMITS, DEEP_STORAGE_PREFERENCE as deepPersistencePreference } from "@/deep/contracts";
 import { deepExamples, type Challenge } from "@/deep/examples";
 import type { DeepSession, DeepStage } from "@/deep/client";
 import {
@@ -42,7 +43,7 @@ import {
   type VerdictFilter,
 } from "./findings";
 import { Investigator, Mascot, mascotState, noseScale } from "./mascot";
-import { orderClaims } from "./result-view";
+import { claimExcerpts, evidenceKind, orderClaims } from "./result-view";
 import { SemanticConsent } from "./semantic-consent";
 import { DeepConsent, DeepSettings } from "./deep-consent";
 import type { ExpectedOutcome } from "./example-outcomes";
@@ -52,9 +53,24 @@ import { SourcePanel, type SourceAddress } from "./source-panel";
 const initial = examples.find(({ id }) => id === "mixed") ?? examples[0];
 type ActiveMode = EvaluationResult["mode"];
 const evaluationTimestamp = () => performance.now();
-const deepPersistencePreference = "pinocchio-deep-remember";
+
+function DeepActivity({ stage, onCancel }: { stage?: DeepStage; onCancel: () => void }) {
+  const [started] = useState(evaluationTimestamp);
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setElapsed(evaluationTimestamp() - started), 200);
+    return () => window.clearInterval(timer);
+  }, [started]);
+  return (
+    <div className="semantic-activity deep-activity">
+      <p role="status"><ScanSearch size={16} aria-hidden="true" /> {stage ?? "Starting Deep…"}</p>
+      <span className="deep-elapsed" aria-label="Elapsed time">{(elapsed / 1000).toFixed(1)} s</span>
+      <button type="button" className="text-button" onClick={onCancel}>Cancel Deep</button>
+    </div>
+  );
+}
 // Bump this key when what Deep sends or how it is processed changes.
-const deepCloudPreference = "pinocchio-deep-cloud-consent-v1";
+const deepCloudPreference = "pinocchio-deep-cloud-consent-v2";
 
 const deepAvailabilityMessages = {
   checking: "Checking Deep availability…",
@@ -298,13 +314,16 @@ export function Workspace({
     (id) => !documents.some((item) => item.id === id),
   );
   const busy = evaluating || !!progress;
+  const prepareDeep = mode === "deep" &&
+    sources.reduce((sum, { text }) => sum + byteLength(text), 0) > DEEP_LIMITS.fullBytes &&
+    (!deepSession.current || deepSession.current.needsPreparation(sources));
   const availabilityReason =
     mode === "deep" && deepState !== "ready"
       ? deepAvailabilityMessages[deepState]
       : undefined;
   const inputReason = !sources.some(({ text }) => text.trim())
     ? "Add reference text or attach a document to check claims."
-    : !answer.trim()
+    : !answer.trim() && !prepareDeep
       ? "Enter an AI answer to check claims."
       : mode === "deep" && missingChallengeDocuments
         ? "Attach all reference documents for this challenge."
@@ -330,6 +349,7 @@ export function Workspace({
   function invalidate(change: Partial<NotebookState> = {}, target = mode) {
     revision.current++;
     setFlashEvidence(undefined);
+    setViewer((current) => current?.citation ? null : current);
     update({ ...clearResults, ...change }, target);
   }
 
@@ -373,6 +393,26 @@ export function Workspace({
     if (evaluating && mode === "semantic") releaseModel();
     update({ notice: "Operation cancelled." });
   }
+
+  const syncDeepPrivacy = useEffectEvent((event: StorageEvent) => {
+    if (event.storageArea !== localStorage) return;
+    if (event.key === null || event.key === deepCloudPreference) {
+      const allowed = readCloudConsent();
+      setCloudAllowed(allowed);
+      if (!allowed && mode === "deep") {
+        cancel();
+        setDeepDismissed(false);
+      }
+    }
+    if (event.key === null || event.key === deepPersistencePreference) {
+      setPersistent(event.newValue === "true");
+    }
+  });
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => syncDeepPrivacy(event);
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   function releaseModel() {
     worker.current?.terminate();
@@ -705,31 +745,41 @@ export function Workspace({
   }
 
   function selectClaim(result: EvaluationResult, index: number | null) {
-    const next = index === null ? undefined : result.claims[index]?.evidence[0];
+    const claim = index === null ? undefined : result.claims[index];
+    const next = claim && evidenceKind(claim) === "proof" ? claimExcerpts(claim, sources)[0] : undefined;
     update({ selected: index, evidence: next });
     setFlashEvidence(undefined);
+    setViewer((current) => current?.citation ? null : current);
   }
 
-  function inspectEvidence(next: Evidence) {
-    const address = { sourceId: next.sourceId, page: next.page };
-    update({ evidence: next });
+  function inspectEvidence(next: Evidence, claimIndex = selected) {
+    const claim = claimIndex === null ? undefined : report?.result.claims[claimIndex];
+    if (!claim || !claimExcerpts(claim, sources).includes(next)) return;
+    const address = { sourceId: next.sourceId, page: next.page, citation: true as const };
+    update({ selected: claimIndex, evidence: next });
     setFlashEvidence(next);
     setFlashToken((token) => token + 1);
-    if (
-      next.page !== undefined &&
-      documents.some(({ id, kind }) => id === next.sourceId && kind === "pdf")
-    ) {
+    if (documents.some(({ id }) => id === next.sourceId)) {
       setViewer(address);
       return;
     }
     requestAnimationFrame(() => {
       const preview = document.querySelector<HTMLElement>(
-        "[data-source-preview]",
+        mode === "deep" || evidenceKind(claim) === "context"
+          ? 'textarea[aria-label="Reference document"]' : "[data-source-preview]",
       );
       preview?.scrollIntoView({ behavior: "smooth", block: "center" });
       preview?.focus({ preventScroll: true });
     });
   }
+
+  const activeClaim = selected === null ? undefined : report?.result.claims[selected];
+  const activeKind = activeClaim && evidenceKind(activeClaim);
+  const citations = report?.result.claims.flatMap((claim, index) =>
+    evidenceKind(claim) === "proof" ? claimExcerpts(claim, sources).map((item) => ({ item, index })) : [])
+    .filter(({ item }) => item.page !== undefined && documents.some(({ id, kind, pdf }) => id === item.sourceId && kind === "pdf" && !!pdf))
+    .filter(({ item }, i, all) => all.findIndex((entry) => entry.item.passageId === item.passageId) === i) ?? [];
+  const citationIndex = citations.findIndex(({ item }) => item.passageId === evidence?.passageId);
 
   async function run(cloudConfirmed = false, remember = persistent) {
     if (disabledReason || operation.current) return;
@@ -747,14 +797,10 @@ export function Workspace({
     }
     const controller = new AbortController();
     operation.current = controller;
-    update({ error: "", notice: "" });
+    invalidate();
     const startedRevision = revision.current;
     setEvaluating(true);
     try {
-      // Let the browser paint the busy state before the bounded synchronous check.
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      );
       if (operation.current !== controller) return;
       const start = evaluationTimestamp();
       const result =
@@ -766,6 +812,7 @@ export function Workspace({
               {
                 signal: controller.signal,
                 persistent: remember,
+                prepareOnly: prepareDeep,
                 stage: (stage) => {
                   if (operation.current === controller) setDeepStage(stage);
                 },
@@ -782,11 +829,14 @@ export function Workspace({
               )
             : evaluate({ sources, answer });
       if (
-        !result ||
         operation.current !== controller ||
         revision.current !== startedRevision
       )
         return;
+      if (!result) {
+        update({ notice: "Search index ready. You can now check claims." });
+        return;
+      }
       const duration = evaluationTimestamp() - start;
       const snapshot: Report = {
         result,
@@ -924,6 +974,7 @@ export function Workspace({
       if (allowed) localStorage.setItem(deepCloudPreference, "accepted");
       else localStorage.removeItem(deepCloudPreference);
     } catch {}
+    if (!allowed) void import("@/deep/cache").then(({ invalidateDeepCache }) => invalidateDeepCache()).catch(() => {});
   }
 
   function rememberDocuments(value: boolean) {
@@ -931,6 +982,7 @@ export function Workspace({
     try {
       localStorage.setItem(deepPersistencePreference, String(value));
     } catch {}
+    if (!value) void import("@/deep/cache").then(({ invalidateDeepCache }) => invalidateDeepCache()).catch(() => {});
   }
 
   async function clearSavedDocuments() {
@@ -1072,12 +1124,7 @@ export function Workspace({
         />
       )}
       {mode === "deep" && evaluating && (
-        <div className="semantic-activity">
-          <p role="status">{deepStage ?? "Starting Deep…"}</p>
-          <button type="button" className="text-button" onClick={cancel}>
-            Cancel Deep
-          </button>
-        </div>
+        <DeepActivity stage={deepStage} onCancel={cancel} />
       )}
 
       {error && (
@@ -1143,6 +1190,7 @@ export function Workspace({
       )}
       <div className="notebook-spread">
         <SourcePanel
+          documentStatus={mode === "deep" ? (id) => deepSession.current?.documentStatus(id) ?? "Text ready" : undefined}
           key={mode}
           notes={reference}
           length={referenceLength}
@@ -1151,6 +1199,15 @@ export function Workspace({
           documents={documents}
           viewer={viewer}
           evidence={evidence}
+          evidenceKind={activeKind}
+          evidenceNavigation={activeKind !== "proof" || citationIndex < 0 || citations.length < 2 ? undefined : {
+            index: citationIndex, total: citations.length,
+            move: (step) => {
+              const next = citations[citationIndex + step];
+              if (!next) return;
+              inspectEvidence(next.item, next.index);
+            },
+          }}
           flashEvidence={flashEvidence}
           flashToken={flashToken}
           verdict={
@@ -1292,13 +1349,13 @@ export function Workspace({
                 <span className="activity-dot" aria-hidden="true" />{" "}
                 {mode === "semantic" && !modelReady
                   ? "Loading model…"
-                  : "Checking claims…"}
+                  : prepareDeep ? "Preparing index…" : "Checking claims…"}
               </>
             ) : (
               <>
                 {mode === "semantic" && !modelReady
                   ? "Set up Semantic"
-                  : "Check claims"}{" "}
+                  : prepareDeep ? "Prepare search index" : "Check claims"}{" "}
                 <ArrowRight size={17} aria-hidden="true" />
               </>
             )}
@@ -1354,6 +1411,7 @@ export function Workspace({
       {report ? (
         <Findings
           result={report.result}
+          sources={sources}
           documents={documents}
           selected={selected}
           active={evidence}
