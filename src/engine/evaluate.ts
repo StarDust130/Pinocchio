@@ -23,7 +23,7 @@ export const INPUT_LIMITS = { reference: 50_000, answer: 5_000 } as const;
 
 export function prepareEvaluation(
   input: EvaluationInput,
-  splitAnswer = parsePassage,
+  splitAnswer = splitAnswerClaims,
 ) {
   if (
     !input ||
@@ -75,7 +75,7 @@ export function prepareEvaluation(
       keys.has(JSON.stringify([source.sourceId, source.page + 1])) &&
       !/[.!?]["”']?$/u.test(source.text.trimEnd());
     return spans.flatMap((span, index) =>
-      parsePassage(span).map((part) =>
+      splitAnswerClaims(span).map((part) =>
         preparePassage(part, source, continues && index === spans.length - 1),
       ),
     );
@@ -115,7 +115,7 @@ export function prepareEvaluation(
   return { sources, reference, claims };
 }
 
-export function splitSemanticAnswer(span: TextSpan) {
+function splitAnswerClaims(span: TextSpan) {
   const parsed = parsePassage(span);
   if (
     parsed.length !== 1 ||
