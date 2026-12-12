@@ -1,16 +1,66 @@
-import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, FileText, X } from "lucide-react";
+import { Menu } from "@base-ui/react/menu";
+import { Ellipsis, Eye } from "lucide-react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { Upload } from "@/components/animate-ui/icons/upload";
 import type { Evidence, SourceText, Verdict } from "@/engine";
-import type { ImportProgress, ReferenceDocument } from "@/lib/documents";
+import {
+  DOCUMENT_LIMITS,
+  type ImportProgress,
+  type ReferenceDocument,
+} from "@/lib/documents";
 
 export type SourceAddress = Pick<SourceText, "sourceId" | "page">;
+
+const SourceViewer = lazy(() =>
+  import("./source-viewer").then(({ SourceViewer }) => ({
+    default: SourceViewer,
+  })),
+);
+
+function DocumentIcon({ format }: { format: "pdf" | "txt" | "md" }) {
+  return (
+    <svg
+      className="document-type-icon"
+      data-format={format}
+      viewBox="0 0 26 30"
+      aria-hidden="true"
+    >
+      <path
+        className="document-icon-paper"
+        d="M5 1.5h10l6.5 6.5v18a2.5 2.5 0 0 1-2.5 2.5H5a2.5 2.5 0 0 1-2.5-2.5v-22A2.5 2.5 0 0 1 5 1.5Z"
+      />
+      <path
+        className="document-icon-fold"
+        d="M15 1.5v5A1.5 1.5 0 0 0 16.5 8h5"
+      />
+      {format === "md" ? (
+        <path
+          className="document-icon-fold"
+          d="M6 21v-6l3 3 3-3v6m4-6v6m-2-2 2 2 2-2"
+        />
+      ) : (
+        <text
+          x="12"
+          y="22"
+          textAnchor="middle"
+          fontSize="7"
+          fontWeight="750"
+          fill="currentColor"
+        >
+          {format.toUpperCase()}
+        </text>
+      )}
+    </svg>
+  );
+}
 
 export function SourcePanel({
   notes,
   length,
+  limit,
+  deep,
   documents,
-  view,
+  viewer,
   evidence,
   flashEvidence,
   flashToken,
@@ -25,8 +75,10 @@ export function SourcePanel({
 }: {
   notes: string;
   length: number;
+  limit: number;
+  deep: boolean;
   documents: ReferenceDocument[];
-  view: SourceAddress | null;
+  viewer: SourceAddress | null;
   evidence?: Evidence;
   flashEvidence?: Evidence;
   flashToken: number;
@@ -42,37 +94,22 @@ export function SourcePanel({
   const input = useRef<HTMLInputElement>(null);
   const replacement = useRef<HTMLInputElement>(null);
   const replacing = useRef<string>(null);
-  const highlight = useRef<HTMLElement>(null);
   const [dragging, setDragging] = useState(false);
-  const document = documents.find(({ id }) => id === view?.sourceId);
-  const text =
-    view?.sourceId === "notes"
+  const [expandedNotes, setExpandedNotes] = useState(false);
+  const viewSource = documents.find(({ id }) => id === viewer?.sourceId);
+  const sourceText =
+    evidence?.sourceId === "notes"
       ? notes
-      : (document?.pages.find(({ number }) => number === view?.page)?.text ??
-        "");
-  const selected =
-    evidence?.sourceId === view?.sourceId &&
-    evidence?.page === view?.page &&
+      : documents
+          .find(({ id }) => id === evidence?.sourceId)
+          ?.pages.find(({ number }) => number === evidence?.page)?.text;
+  const exact =
     evidence &&
-    text.slice(evidence.start, evidence.end) === evidence.quote
+    sourceText?.slice(evidence.start, evidence.end) === evidence.quote
       ? evidence
       : undefined;
-  const shouldFlash =
-    !!selected && flashEvidence?.passageId === selected.passageId;
-
-  useEffect(() => {
-    if (highlight.current) {
-      const mark = highlight.current;
-      const sheet = mark.closest<HTMLElement>(".source-text");
-      if (sheet) {
-        const top = Math.max(
-          0,
-          mark.offsetTop - sheet.clientHeight / 2 + mark.offsetHeight / 2,
-        );
-        sheet.scrollTo({ top, behavior: "smooth" });
-      }
-    }
-  }, [selected, flashToken]);
+  const showNotes = !documents.length || !!notes || expandedNotes;
+  const accept = deep ? ".txt,.pdf,.md,.markdown" : ".txt,.pdf";
 
   return (
     <section
@@ -82,7 +119,13 @@ export function SourcePanel({
       <div className="panel-title">
         <div>
           <h2 id="reference-title">Reference</h2>
-          <p>Paste source text or add TXT and PDF files.</p>
+          <p>
+            {documents.length
+              ? `${documents.length} / ${DOCUMENT_LIMITS.files} documents`
+              : deep
+                ? "Paste text or add PDF, TXT or Markdown."
+                : "Paste text or add PDF or TXT files."}
+          </p>
         </div>
         <button
           type="button"
@@ -94,226 +137,238 @@ export function SourcePanel({
           Add files
         </button>
       </div>
-      <input
-        ref={input}
-        aria-label="Upload reference files"
-        type="file"
-        accept=".txt,.pdf"
-        multiple
-        hidden
-        onChange={(event) => {
-          const files = Array.from(event.target.files ?? []);
-          event.target.value = "";
-          onFiles(files);
-        }}
-      />
-      <input
-        ref={replacement}
-        aria-label="Replace reference file"
-        type="file"
-        accept=".txt,.pdf"
-        hidden
-        onChange={(event) => {
-          const files = Array.from(event.target.files ?? []);
-          event.target.value = "";
-          if (replacing.current) onFiles(files, replacing.current);
-        }}
-      />
-      <div className="reference-tools">
-        <button
-          type="button"
-          className="text-button notebook-tab"
-          aria-pressed={!view}
-          onClick={() => onView(null)}
+      <div className="notebook-page-body">
+        <input
+          ref={input}
+          aria-label="Upload reference files"
+          type="file"
+          accept={accept}
+          multiple
+          hidden
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = "";
+            onFiles(files);
+          }}
+        />
+        <input
+          ref={replacement}
+          aria-label="Replace reference file"
+          type="file"
+          accept={accept}
+          hidden
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = "";
+            if (replacing.current) onFiles(files, replacing.current);
+            replacing.current = null;
+          }}
+        />
+        <div
+          className="source-drop"
+          data-dragging={dragging}
+          onDragOver={(event) => {
+            if (!event.dataTransfer.types.includes("Files")) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = busy ? "none" : "copy";
+            if (!busy) setDragging(true);
+          }}
+          onDragLeave={(event) => {
+            if (!(
+              event.relatedTarget instanceof Node &&
+              event.currentTarget.contains(event.relatedTarget)
+            ))
+              setDragging(false);
+          }}
+          onDrop={(event) => {
+            if (!event.dataTransfer.files.length) return;
+            event.preventDefault();
+            setDragging(false);
+            if (!busy) onFiles(Array.from(event.dataTransfer.files));
+          }}
         >
-          Edit
-        </button>
-        <button
-          type="button"
-          className="text-button notebook-tab"
-          aria-pressed={!!view}
-          onClick={() => onView(view ?? { sourceId: "notes" })}
-        >
-          Preview
-        </button>
-      </div>
-      <div
-        className="source-drop"
-        data-dragging={dragging}
-        onDragOver={(event) => {
-          if (!event.dataTransfer.types.includes("Files")) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = busy ? "none" : "copy";
-          if (!busy) setDragging(true);
-        }}
-        onDragLeave={(event) => {
-          if (
-            event.relatedTarget instanceof Node &&
-            event.currentTarget.contains(event.relatedTarget)
-          )
-            return;
-          setDragging(false);
-        }}
-        onDrop={(event) => {
-          if (!event.dataTransfer.files.length) return;
-          event.preventDefault();
-          setDragging(false);
-          if (!busy) onFiles(Array.from(event.dataTransfer.files));
-        }}
-      >
-        {view ? (
-          <div className="source-preview">
-            <div className="preview-label">
-              <span>{document?.name ?? "Pasted reference"}</span>
-              {view.page !== undefined && (
-                <>
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label="Previous PDF page"
-                    disabled={view.page <= 1}
-                    onClick={() =>
-                      onView({ ...view, page: (view.page ?? 1) - 1 })
-                    }
-                  >
-                    <ChevronLeft size={15} />
-                  </button>
-                  <span>
-                    Page {view.page} of {document?.pages.length}
-                  </span>
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label="Next PDF page"
-                    disabled={view.page >= (document?.pages.length ?? 0)}
-                    onClick={() =>
-                      onView({ ...view, page: (view.page ?? 1) + 1 })
-                    }
-                  >
-                    <ChevronRight size={15} />
-                  </button>
-                </>
-              )}
-            </div>
-            {(view.page !== undefined || (selected && verdict)) && (
-              <p className="pdf-caption">
-                {view.page !== undefined && <span>Extracted PDF text</span>}
-                {view.page !== undefined && selected && verdict && " · "}
-                {selected && verdict && (
-                  <span>
-                    {verdict === "supported"
-                      ? "Supporting evidence"
-                      : verdict === "contradicted"
-                        ? "Contradicting evidence"
-                        : "Source context"}
-                  </span>
-                )}
-              </p>
-            )}
-            <div
-              className="text-sheet source-text"
-              tabIndex={0}
-              aria-label="Source text preview"
-              data-source-preview
+          {showNotes ? (
+            <textarea
+              aria-label="Reference document"
+              className="text-sheet"
+              readOnly={busy}
+              value={notes}
+              placeholder="Paste the policy, notes, or document you want to check against…"
+              onChange={(event) => onNotes(event.target.value)}
+              aria-describedby="reference-limit"
+            />
+          ) : (
+            <button
+              type="button"
+              className="text-button add-notes"
+              disabled={busy}
+              onClick={() => setExpandedNotes(true)}
             >
-              {selected ? (
-                <>
-                  {text.slice(0, selected.start)}
-                  <mark
-                    key={`${selected.passageId}-${flashToken}`}
-                    ref={highlight}
-                    className={shouldFlash ? "evidence-flash" : undefined}
-                    data-verdict={verdict}
-                  >
-                    {text.slice(selected.start, selected.end)}
-                  </mark>
-                  {text.slice(selected.end)}
-                </>
-              ) : (
-                text || "Add or paste reference text to preview it here."
-              )}
-            </div>
-          </div>
-        ) : (
-          <textarea
-            aria-label="Reference document"
-            className="text-sheet"
-            readOnly={busy}
-            value={notes}
-            placeholder="Paste the policy, notes, or document you want to check against…"
-            onChange={(event) => onNotes(event.target.value)}
-            aria-describedby="reference-limit"
-          />
-        )}
-      </div>
-      <div className="editor-footer">
-        <span
-          id="reference-limit"
-          className={length > 50_000 ? "over-limit" : ""}
-        >
-          {length.toLocaleString("en-US")} / 50,000 chars
-        </span>
-        <span>Drop TXT or PDF here</span>
-      </div>
-      {progress && (
-        <div className="upload-progress" role="status">
-          <span className="activity-dot" aria-hidden="true" />
-          <span>
-            Reading {progress.name}
-            {progress.page
-              ? ` · page ${progress.page} of ${progress.pages}`
-              : ""}
-          </span>
-          <button type="button" className="text-button" onClick={onCancel}>
-            Cancel
-          </button>
+              + Add text
+            </button>
+          )}
+          {!!documents.length && (
+            <ul className="document-list" aria-label="Attached sources">
+              {documents.map((item) => {
+                const markdown = /\.(?:md|markdown)$/iu.test(item.name);
+                const format =
+                  item.kind === "pdf"
+                    ? `PDF · ${item.pages.length} ${item.pages.length === 1 ? "page" : "pages"}`
+                    : markdown
+                      ? "Markdown"
+                      : "TXT";
+                const size =
+                  item.size === undefined
+                    ? ""
+                    : item.size >= 1024 ** 2
+                      ? ` · ${(item.size / 1024 ** 2).toFixed(1)} MB`
+                      : ` · ${Math.max(1, Math.round(item.size / 1024))} KB`;
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className="text-button doc-name"
+                      title={`Preview ${item.name}`}
+                      onClick={() =>
+                        onView({
+                          sourceId: item.id,
+                          page: item.pages[0]?.number,
+                        })
+                      }
+                    >
+                      <DocumentIcon
+                        format={
+                          item.kind === "pdf" ? "pdf" : markdown ? "md" : "txt"
+                        }
+                      />
+                      <span>
+                        {item.name}
+                        <small>
+                          {format}
+                          {size} · Ready
+                        </small>
+                      </span>
+                      <Eye
+                        className="document-preview-icon"
+                        size={16}
+                        aria-hidden="true"
+                      />
+                    </button>
+                    <Menu.Root>
+                      <Menu.Trigger
+                        className="icon-button"
+                        aria-label={`Actions for ${item.name}`}
+                      >
+                        <Ellipsis size={18} />
+                      </Menu.Trigger>
+                      <Menu.Portal>
+                        <Menu.Positioner
+                          sideOffset={4}
+                          align="end"
+                          className="example-positioner"
+                        >
+                          <Menu.Popup className="notebook-popover source-actions">
+                            <Menu.Item
+                              disabled={busy}
+                              onClick={() => {
+                                replacing.current = item.id;
+                                replacement.current?.click();
+                              }}
+                            >
+                              Replace document
+                            </Menu.Item>
+                            {item.pdf && (
+                              <Menu.Item
+                                onClick={() => {
+                                  void import("./source-viewer").then(
+                                    ({ downloadPdf }) => downloadPdf(item),
+                                  );
+                                }}
+                              >
+                                Download original
+                              </Menu.Item>
+                            )}
+                            <Menu.Item
+                              disabled={busy}
+                              onClick={() => onRemove(item.id)}
+                            >
+                              Remove document
+                            </Menu.Item>
+                          </Menu.Popup>
+                        </Menu.Positioner>
+                      </Menu.Portal>
+                    </Menu.Root>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
-      )}
-      {documents.length > 0 && (
-        <ul className="document-list" aria-label="Attached sources">
-          {documents.map((item) => (
-            <li key={item.id}>
-              <button
-                type="button"
-                className="text-button doc-name"
-                onClick={() =>
-                  onView({ sourceId: item.id, page: item.pages[0]?.number })
+        {exact && (
+          <div
+            tabIndex={-1}
+            className="source-text inline-evidence"
+            data-source-preview
+          >
+            <span>
+              Exact evidence
+              {exact.page === undefined ? "" : ` · Page ${exact.page}`}
+            </span>
+            <blockquote>
+              <mark
+                key={flashToken}
+                data-verdict={verdict}
+                className={
+                  flashEvidence?.passageId === exact.passageId
+                    ? "evidence-flash"
+                    : undefined
                 }
               >
-                <FileText size={16} aria-hidden="true" />
-                <span>
-                  {item.name}
-                  <small>
-                    {item.kind === "pdf" ? `${item.pages.length} pages` : "TXT"}{" "}
-                    · Ready
-                  </small>
-                </span>
-              </button>
-              <button
-                type="button"
-                className="text-button"
-                disabled={busy}
-                aria-label={`Replace ${item.name}`}
-                onClick={() => {
-                  replacing.current = item.id;
-                  replacement.current?.click();
-                }}
-              >
-                Replace
-              </button>
-              <button
-                type="button"
-                className="icon-button"
-                disabled={busy}
-                aria-label={`Remove ${item.name}`}
-                onClick={() => onRemove(item.id)}
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+                {exact.quote}
+              </mark>
+            </blockquote>
+          </div>
+        )}
+        <div className="editor-footer">
+          <span
+            id="reference-limit"
+            className={length > limit ? "over-limit" : ""}
+          >
+            {length.toLocaleString("en-US")} / {limit.toLocaleString("en-US")}{" "}
+            chars
+          </span>
+          {!documents.length && (
+            <span>
+              {deep ? "Drop PDF, TXT or Markdown here" : "Drop PDF or TXT here"}
+            </span>
+          )}
+        </div>
+        {progress && (
+          <div className="upload-progress" role="status">
+            <span className="activity-dot" aria-hidden="true" />
+            <span>
+              {progress.stage ?? "Reading"} {progress.name}
+              {progress.page
+                ? ` · page ${progress.page} of ${progress.pages}`
+                : ""}
+            </span>
+            <button type="button" className="text-button" onClick={onCancel}>
+              Cancel
+            </button>
+          </div>
+        )}
+        {viewer && viewSource && (
+          <Suspense fallback={<p role="status">Opening preview…</p>}>
+            <SourceViewer
+              key={`${viewer.sourceId}:${viewer.page ?? ""}`}
+              source={viewSource}
+              initialPage={viewer.page}
+              evidence={evidence}
+              onClose={() => onView(null)}
+            />
+          </Suspense>
+        )}
+      </div>
     </section>
   );
 }
