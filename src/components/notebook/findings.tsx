@@ -168,26 +168,6 @@ export function ResultSummary({
             ))}
         </ul>
         <div className="summary-actions">
-          <details className="technical evaluation-details">
-            <summary>Evaluation details</summary>
-            <p>
-              Groundedness{" "}
-              {groundedness === null
-                ? "N/A"
-                : `${formatPercent(groundedness)} (${counts.supported}/${claims.length})`}
-            </p>
-            <p>
-              {result.mode === "semantic" ? "Semantic" : "Quick"} ·{" "}
-              {Math.round(duration)} ms
-            </p>
-            <ul>
-              {verdictOrder.map((verdict) => (
-                <li key={verdict}>
-                  {verdicts[verdict].label} · {counts[verdict]}
-                </li>
-              ))}
-            </ul>
-          </details>
           {claims.length > 0 && (
             <a className="text-button review-link" href="#evidence-inspector">
               Review claims
@@ -204,6 +184,13 @@ export function ResultSummary({
           </button>
         </div>
       </div>
+      <p className="summary-meta">
+        <span>Verified {groundedness === null ? "N/A" : formatPercent(groundedness)}</span>
+        <span aria-hidden="true">·</span>
+        <span>{result.mode === "semantic" ? "Semantic" : "Quick"}</span>
+        <span aria-hidden="true">·</span>
+        <span>{Math.round(duration)} ms</span>
+      </p>
     </section>
   );
 }
