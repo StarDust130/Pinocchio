@@ -1,0 +1,272 @@
+import { createHash } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import {
+  DEEP_LIMITS,
+  EMBEDDING_DIMENSIONS,
+  INDEX_VERSION,
+} from "../src/deep/contracts.ts";
+import { deepExamples, type Challenge } from "../src/deep/examples.ts";
+import { embeddingText, prepareChunks } from "../src/deep/retrieval.ts";
+import { extractPdfPages } from "../src/lib/read-pdf.ts";
+import { embedDeep } from "../src/server/deep-gateway.ts";
+import type { Verdict } from "../src/engine/types.ts";
+
+const includeEmbeddings = process.argv.includes("--embed");
+const hash = (bytes: Uint8Array) =>
+  createHash("sha256").update(bytes).digest("hex");
+const verdicts = new Set<Verdict>([
+  "supported",
+  "contradicted",
+  "unsupported",
+  "uncertain",
+]);
+type Label = {
+  text: string;
+  verdict: Verdict;
+  reasoning: string;
+  evidence: string[];
+};
+type Entry = { challenge: Challenge; labels: Label[] };
+type Pages = { number: number; text: string }[];
+
+const entries = new Map<string, Entry>();
+let current: Entry | undefined;
+const records = (await readFile("datasets/deep/challenges.txt", "utf8"))
+  .trim()
+  .split("\n");
+for (const line of records) {
+  const [first, second, third, fourth] = line.split("|");
+  if (verdicts.has(first as Verdict)) {
+    if (!current || !third || !fourth)
+      throw new Error(`Invalid challenge claim: ${line}`);
+    current.labels.push({
+      text: third,
+      verdict: first as Verdict,
+      reasoning: fourth,
+      evidence: second ? second.split(";") : [],
+    });
+    current.challenge.answer += (current.challenge.answer ? " " : "") + third;
+  } else {
+    const [documents, id] = first.split(" ");
+    const documentIds = documents.split(",");
+    const key = `${documentIds[0]}-${id}`;
+    if (
+      !id ||
+      entries.has(key) ||
+      !second ||
+      !third ||
+      !fourth ||
+      documentIds.some(
+        (document) => !deepExamples.some((example) => example.id === document),
+      )
+    ) {
+      throw new Error(`Invalid challenge header: ${line}`);
+    }
+    current = {
+      challenge: {
+        id: key,
+        title: third,
+        difficulty: second,
+        description: fourth,
+        documentIds,
+        answer: "",
+      },
+      labels: [],
+    };
+    entries.set(key, current);
+  }
+}
+
+const pagesByDocument = new Map<string, Pages>();
+const files = [];
+for (const example of deepExamples) {
+  const base = `public/deep/${example.file}`;
+  const bytes = await readFile(base + ".pdf");
+  const fingerprint = hash(bytes);
+  const pageData = await extractPdfPages(
+    getDocument({
+      data: new Uint8Array(bytes),
+      stopAtErrors: true,
+      disableFontFace: true,
+      standardFontDataUrl: fileURLToPath(
+        new URL("../node_modules/pdfjs-dist/standard_fonts/", import.meta.url),
+      ),
+    }),
+    DEEP_LIMITS.characters,
+    example.pages,
+    AbortSignal.timeout(30_000),
+    () => {},
+    {
+      referenceLimit: DEEP_LIMITS.characters,
+      pageLimit: example.pages,
+      filePageLimit: DEEP_LIMITS.pdfPages,
+    },
+  );
+  if (pageData.length !== example.pages)
+    throw new Error(`Unexpected page count for ${example.file}`);
+  pagesByDocument.set(example.id, pageData);
+  const sources = pageData.map((page) => ({
+    sourceId: example.id,
+    page: page.number,
+    text: page.text,
+  }));
+  files.push({
+    example,
+    base,
+    fingerprint,
+    pageData,
+    chunks: prepareChunks(sources),
+  });
+}
+
+const errors: string[] = [];
+function findProof(challenge: Challenge, proof: string) {
+  const separator = proof.indexOf("@");
+  const sourceId =
+    separator < 0 ? challenge.documentIds[0] : proof.slice(0, separator);
+  const snippet = proof.slice(separator + 1);
+  const pages = pagesByDocument.get(sourceId);
+  if (!pages || !challenge.documentIds.includes(sourceId) || !snippet)
+    throw new Error(`Invalid source for ${challenge.id}: ${proof}`);
+  // Match flexible wrapping, then record exact offsets into the original extraction.
+  const pattern = snippet
+    .trim()
+    .split(/\s+/u)
+    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
+    .join("\\s+");
+  const matches = pages.flatMap(({ number, text }) =>
+    [...text.matchAll(new RegExp(pattern, "gu"))].map((hit) => ({
+      sourceId,
+      page: number,
+      start: hit.index,
+      end: hit.index + hit[0].length,
+      quote: hit[0],
+    })),
+  );
+  if (matches.length !== 1)
+    errors.push(
+      `Expected one evidence span for ${challenge.id}, found ${matches.length}: ${proof}`,
+    );
+  return matches[0];
+}
+
+const gold = [...entries.values()].map(({ challenge, labels }) => {
+  let offset = 0;
+  if (labels.length < 2)
+    throw new Error(`Expected multiple claims for ${challenge.id}`);
+  return {
+    id: challenge.id,
+    labelProvenance: "AI-authored; pending human review",
+    claims: labels.map(({ text, verdict, reasoning, evidence }) => {
+      const start = offset;
+      const end = start + text.length;
+      offset = end + 1;
+      if (verdict !== "unsupported" && !evidence.length)
+        throw new Error(`Missing evidence for ${challenge.id}`);
+      return {
+        start,
+        end,
+        text,
+        verdict,
+        reasoning,
+        evidence: evidence.map((proof) => findProof(challenge, proof)),
+      };
+    }),
+  };
+});
+if (errors.length) throw new Error(errors.join("\n"));
+await writeFile(
+  "datasets/deep/challenge-labels.json",
+  JSON.stringify(gold, null, 2) + "\n",
+);
+
+for (const { example, base, fingerprint, pageData, chunks } of files) {
+  const expectedSize =
+    chunks.length * EMBEDDING_DIMENSIONS * Float32Array.BYTES_PER_ELEMENT;
+  const previous = await readFile(base + ".index.json", "utf8")
+    .then(JSON.parse)
+    .catch(() => undefined);
+  let vectorSha256: string | undefined;
+  if (
+    previous?.version === INDEX_VERSION &&
+    previous?.fingerprint === fingerprint &&
+    previous?.vectorBytes === expectedSize
+  ) {
+    const previousVectors = await readFile(base + ".f32").catch(() => null);
+    if (
+      previousVectors?.byteLength === expectedSize &&
+      hash(previousVectors) === previous.vectorSha256
+    )
+      vectorSha256 = previous.vectorSha256;
+  }
+  if (includeEmbeddings && !vectorSha256) {
+    const vectors = Buffer.alloc(expectedSize);
+    let offset = 0;
+    let calls = 0;
+    let tokens: number | null = 0;
+    let cost: number | null = 0;
+    const start = performance.now();
+    for (let i = 0; i < chunks.length; i += DEEP_LIMITS.batch) {
+      const { embeddings, usage } = await embedDeep(
+        chunks.slice(i, i + DEEP_LIMITS.batch).map(embeddingText),
+        AbortSignal.timeout(DEEP_LIMITS.timeoutMs),
+      ).catch((error) => {
+        throw new Error(
+          `Gateway embedding preparation failed for ${example.file} (HTTP ${error.status ?? "unknown"}).`,
+        );
+      });
+      calls += usage.providerRequests;
+      tokens =
+        tokens === null || usage.inputTokens === null
+          ? null
+          : tokens + usage.inputTokens;
+      cost =
+        cost === null || usage.costUsd === null ? null : cost + usage.costUsd;
+      for (const vector of embeddings) {
+        const norm = Math.hypot(...vector);
+        for (const value of vector) {
+          vectors.writeFloatLE(value / norm, offset);
+          offset += 4;
+        }
+      }
+    }
+    await writeFile(base + ".f32", vectors);
+    vectorSha256 = hash(vectors);
+    console.log(
+      JSON.stringify({
+        example: example.id,
+        calls,
+        tokens,
+        cost,
+        preparationMs: Math.round(performance.now() - start),
+      }),
+    );
+  }
+  const index = {
+    version: INDEX_VERSION,
+    fingerprint,
+    pageData,
+    vectorBytes: vectorSha256 ? expectedSize : undefined,
+    vectorSha256,
+    chunks: chunks.map(
+      ({ evidence: { sourceId, page, start, end, passageId }, heading }) => ({
+        sourceId,
+        page,
+        start,
+        end,
+        passageId,
+        heading,
+      }),
+    ),
+  };
+  const challenges = [...entries.values()].flatMap(({ challenge }) =>
+    challenge.documentIds.includes(example.id) ? [challenge] : [],
+  );
+  await writeFile(base + ".index.json", JSON.stringify(index) + "\n");
+  await writeFile(base + ".challenges.json", JSON.stringify(challenges) + "\n");
+  console.log(
+    `${example.id} · ${pageData.length} selectable pages · ${chunks.length} chunks · ${vectorSha256 ? "Gateway vectors" : "keyword index"}`,
+  );
+}
