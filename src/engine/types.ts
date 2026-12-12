@@ -103,6 +103,7 @@ export interface DeepUsage {
   provider?: "cloudflare" | "gateway";
   neurons?: number | null;
   providerRequests: number;
+  retryMs?: number;
   inputTokens: number | null;
   outputTokens: number | null;
   costUsd: number | null;
