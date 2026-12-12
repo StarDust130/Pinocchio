@@ -1,4 +1,5 @@
 import { countClaims, prepareEvaluation } from "./evaluate.ts";
+import { parseQuantity } from "./quantity.ts";
 import { isScopeMarker, terms } from "./rules.ts";
 import { semanticModel } from "./semantic-model.ts";
 import type {
@@ -51,30 +52,79 @@ function subject(text: string) {
 }
 
 function comparableQuantities(claim: string, premise: string) {
-  const tokens = (text: string) => [...text.toLowerCase().matchAll(quantity)];
-  const a = tokens(claim);
-  const b = tokens(premise);
-  if (!a.length && !b.length) return true;
-  // Allow one literal amount with its adjacent unit. Quick handles conversions.
-  const amount = (text: string, parts: RegExpMatchArray[]) => {
+  const singleAmount = (text: string) => {
+    const matches = [...text.matchAll(/\p{N}+(?:[.,]\p{N}+)*/gu)];
+    if (matches.length !== 1) return null;
+    const [{ 0: number, index }] = matches;
+    const before = text.slice(0, index);
+    const after = text.slice(index + number.length);
+    if (/[+−-]\s*$/u.test(before)) return null;
+    const currency = /(?:\p{Sc}|\b[A-Za-z]{3})\s*$/u.exec(before)?.[0];
+    const unit = /^(?:\s+|[-‑])?[\p{L}%]+/u.exec(after)?.[0];
+    const prefixed = currency && parseQuantity(currency + number);
     if (
-      parts.length !== 2 ||
-      !/^\d+(?:[.,]\d+)*$/u.test(parts[0][0]) ||
-      !/^\p{L}+$/u.test(parts[1][0])
+      currency &&
+      prefixed &&
+      before.slice(0, -currency.length).search(quantity) < 0 &&
+      after.search(quantity) < 0
+    )
+      return prefixed;
+    if (
+      !unit ||
+      before.search(quantity) >= 0 ||
+      after.slice(unit.length).search(quantity) >= 0
     )
       return null;
-    const start = parts[0].index ?? 0;
-    if (
-      !/^(?:\s+|[-‑])$/u.test(
-        text.slice(start + parts[0][0].length, parts[1].index),
-      ) ||
-      /[+−-]$/u.test(text.slice(0, start))
-    )
-      return null;
-    return `${parts[0][0]} ${parts[1][0].replace(/s$/u, "")}`;
+    return parseQuantity(number + unit.replace(/^[-‑]/u, " "));
   };
-  const first = amount(claim, a);
-  return first !== null && first === amount(premise, b);
+  if (claim.search(quantity) < 0 && premise.search(quantity) < 0) return true;
+  const a = singleAmount(claim);
+  const b = singleAmount(premise);
+  return a !== null && b !== null && a.unit === b.unit && a.value === b.value;
+}
+
+function samePredicateDifferentName(claim: string, premise: string) {
+  const named = /^(\p{Lu}[\p{L}-]+)\s+(\p{Ll}.+?)[.!]?$/u;
+  const a = named.exec(claim);
+  const b = named.exec(premise);
+  const pronoun =
+    /^(?:the|this|that|these|those|he|she|it|they|we|you|i|there|a|an|some|all|each|every|several|both|none)$/iu;
+  return Boolean(
+    a &&
+    b &&
+    a[1] !== b[1] &&
+    !pronoun.test(a[1]) &&
+    !pronoun.test(b[1]) &&
+    a[2] === b[2],
+  );
+}
+
+function addsUnlistedItem(claim: string, premise: string) {
+  const listing =
+    /^([\p{L} -]+?\s+(?:contains?|includes?|offers?|provides?))\s+(.+)$/iu;
+  const a = listing.exec(claim);
+  const b = listing.exec(premise);
+  if (
+    !a ||
+    !b ||
+    a[1].toLowerCase() !== b[1].toLowerCase() ||
+    !/\band\b/iu.test(b[2]) ||
+    /\band\b/iu.test(a[2]) ||
+    restriction.test(premise) ||
+    negation.test(premise) ||
+    /\b(?:exactly|nothing else|exhaustive)\b/iu.test(premise)
+  )
+    return false;
+  const item = a[2]
+    .replace(/^(?:an?|the)\s+/iu, "")
+    .replace(/[.!]$/u, "")
+    .trim();
+  // A literal new object can coexist with the listed objects.
+  return (
+    /^[\p{L}-]+$/u.test(item) &&
+    [...terms(item)].length > 0 &&
+    [...terms(item)].every((word) => !terms(b[2]).has(word))
+  );
 }
 
 function uniqueEvidence(evidence: Evidence[]) {
@@ -336,6 +386,7 @@ export async function evaluateSemantic(
       block?: string;
       aligned: boolean;
       different: boolean;
+      missing: boolean;
       words: Set<string>;
     })[] = [];
     const detailFound = selected.some(({ detail }) => detail > 0);
@@ -419,12 +470,18 @@ export async function evaluateSemantic(
       const different =
         differentSubject(claimSubject, candidate.subject) ||
         swappedParticipants(hypothesis, premise);
+      const missing =
+        !block &&
+        (samePredicateDifferentName(hypothesis, premise) ||
+          (scores.entailment < opposing &&
+            addsUnlistedItem(hypothesis, premise)));
       assessments.push({
         evidence: context,
         scores,
         aligned,
         block,
         different,
+        missing,
         words,
       });
     }
@@ -433,17 +490,19 @@ export async function evaluateSemantic(
         "The complete passage and claim did not fit the model’s token limit.",
       );
     const support = assessments.find(
-      ({ scores, different, block, evidence }) =>
+      ({ scores, different, missing, block, evidence }) =>
         !different &&
+        !missing &&
         !block &&
         scores.entailment >= decisive &&
         negation.test(hypothesis) ===
           negation.test(evidence.map(({ quote }) => quote).join(" ")),
     );
     const conflict = assessments.find(
-      ({ scores, aligned, different, block, evidence }) =>
+      ({ scores, aligned, different, missing, block, evidence }) =>
         aligned &&
         !different &&
+        !missing &&
         !block &&
         scores.contradiction >= decisive &&
         !(
@@ -467,6 +526,18 @@ export async function evaluateSemantic(
         aligned &&
         Math.max(scores.entailment, scores.contradiction) >= opposing,
     );
+    const covered =
+      !incomplete &&
+      !unresolvedAnswer &&
+      !detached.length &&
+      new Set(ordered.map(({ evidence }) => evidence.quote)).size ===
+        distinct.length;
+    const missingEvidence =
+      covered &&
+      assessments.some(({ missing }) => missing) &&
+      assessments.every(
+        ({ missing, scores }) => missing || scores.neutral >= 0.9,
+      );
     const noProof =
       !incomplete &&
       !detached.length &&
@@ -503,14 +574,14 @@ export async function evaluateSemantic(
           ? "supported"
           : conflict && !opposingConflict
             ? "contradicted"
-            : noProof
+            : noProof || missingEvidence
               ? "unsupported"
               : "uncertain";
     const reason = incomplete
       ? "Some relevant passages exceeded the local comparison limits."
       : (scoped?.block ??
         (verdict === "unsupported"
-          ? "The supplied statements about this subject do not establish the claimed detail."
+          ? "The source does not establish this detail."
           : verdict === "supported"
             ? "The quoted source supports this claim."
             : verdict === "contradicted"
