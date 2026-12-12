@@ -12,6 +12,11 @@ async function exported(page: Page): Promise<BenchmarkReport> {
   return JSON.parse(await readFile(await (await download).path(), "utf8"));
 }
 
+async function choose(page: Page, label: string, option: string) {
+  await page.getByRole("combobox", { name: label, exact: true }).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+}
+
 test("inspects the saved benchmark, searches gold verdicts and opens an intact multi-source case", async ({
   page,
   context,
@@ -32,6 +37,7 @@ test("inspects the saved benchmark, searches gold verdicts and opens an intact m
   await expect(
     page.getByText("Standalone claims go directly to verification."),
   ).toBeVisible();
+  await page.getByRole("tab", { name: /Tests/ }).click();
   await page.getByRole("searchbox", { name: "Search" }).fill("Invoice dispute");
   await page
     .getByRole("region", { name: "Test explorer" })
@@ -41,7 +47,10 @@ test("inspects the saved benchmark, searches gold verdicts and opens an intact m
     page.getByRole("region", { name: "Claim verdict comparison" }),
   ).toContainText("Not sure");
   await expect(page.getByText("Document 2", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   expect((await exported(page)).runs).toHaveLength(4);
+  await page.getByRole("button", { name: /Invoice dispute/ }).click();
   await page.getByRole("link", { name: "Open in Playground" }).click();
   await expect(page.getByRole("textbox", { name: "AI answer" })).toHaveValue(
     /Clients have exactly 21 days/u,
@@ -56,9 +65,7 @@ test("cancels a real local run and exports its visibly incomplete report", async
   page,
 }) => {
   await page.goto("/benchmark");
-  await page
-    .getByRole("combobox", { name: "Dataset", exact: true })
-    .selectOption("all");
+  await choose(page, "Dataset", "All datasets");
   await page.getByRole("button", { name: "Run benchmark" }).click();
   await expect(
     page.getByRole("progressbar", { name: "Benchmark progress" }),
@@ -73,6 +80,76 @@ test("cancels a real local run and exports its visibly incomplete report", async
   expect(report.runs[0].metrics.unrun).toBeGreaterThan(0);
 });
 
+test("supports keyboard tabs and keeps the inspector in bounds across themes", async ({
+  page,
+}, info) => {
+  for (const width of [1440, 768, 390]) {
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await page.goto("/benchmark");
+      await expect(
+        page.getByText(/Saved historical measurement/),
+      ).toBeVisible();
+      await page.screenshot({
+        path: info.outputPath(`${width}-${colorScheme}.png`),
+      });
+      const overview = page.getByRole("tab", { name: /Overview/ });
+      await overview.focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(page.getByRole("tab", { name: /Categories/ })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(
+        page
+          .getByRole("table", { name: "Category accuracy" })
+          .or(page.getByRole("region", { name: "Category accuracy" })),
+      ).toBeVisible();
+      await page.getByRole("tab", { name: /Tests/ }).click();
+      await page
+        .getByRole("combobox", { name: "Outcome" })
+        .selectOption("missed-contradiction");
+      const scenario = page.getByRole("button", { name: /Invoice dispute/ });
+      await scenario.click();
+      const dialog = page.getByRole("dialog", { name: "Invoice dispute" });
+      await expect(dialog).toBeVisible();
+      await dialog.locator(".lab-claim-pick").last().click();
+      await expect(
+        dialog.getByRole("region", { name: "Selected claim" }),
+      ).toBeVisible();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      const bounds = await dialog.boundingBox();
+      expect(bounds?.width).toBeLessThanOrEqual(width);
+      await page.screenshot({
+        path: info.outputPath(`${width}-${colorScheme}-inspector.png`),
+      });
+      await page.keyboard.press("Escape");
+      await expect(scenario).toBeFocused();
+    }
+  }
+});
+
+test("withholds original scenarios when the saved fingerprint differs", async ({
+  page,
+}) => {
+  await page.route("**/benchmark-wooden-notebook-v1.json", async (route) => {
+    const response = await route.fetch();
+    const report: BenchmarkReport = await response.json();
+    report.dataset.fingerprint = "different";
+    await route.fulfill({ response, json: report });
+  });
+  await page.goto("/benchmark");
+  await expect(page.getByText(/Saved historical measurement/)).toBeVisible();
+  await page.getByRole("tab", { name: /Tests/ }).click();
+  await expect(
+    page.getByText(/when the dataset fingerprint matches/),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Open in Playground" }),
+  ).toHaveCount(0);
+});
+
 test("runs Semantic in the browser and reuses the cached model on a second run", async ({
   page,
   context,
@@ -83,13 +160,10 @@ test("runs Semantic in the browser and reuses the cached model on a second run",
   );
   test.setTimeout(240_000);
   await page.goto("/benchmark");
-  await page
-    .getByRole("combobox", { name: "Engine", exact: true })
-    .selectOption("semantic");
-  await page.getByText("Run a subset", { exact: false }).click();
-  await page
-    .getByRole("combobox", { name: "Run scenario", exact: true })
-    .selectOption("pet");
+  await choose(page, "Engine", "🧠 Semantic");
+  await page.getByRole("button", { name: "Advanced run settings" }).click();
+  await choose(page, "Run scenario", "Pet sitter note");
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Run benchmark" }).click();
   await page.getByRole("button", { name: "Load local model" }).click();
   await expect(page.getByText(/Fresh local measurement/)).toContainText(
