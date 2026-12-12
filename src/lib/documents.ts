@@ -7,7 +7,7 @@ export interface ReferenceDocument {
   id: string;
   name: string;
   kind: "text" | "pdf";
-  pages: { number?: number; text: string }[];
+  pages: { number?: number; text: string; extraction?: "sparse" }[];
   fingerprint?: string;
   pdf?: File | string;
   size?: number;
@@ -33,6 +33,7 @@ export function referenceSources(
         sourceId: document.id,
         page: page.number,
         text: page.text,
+        ...(page.extraction ? { extraction: page.extraction } : {}),
       });
     }
   }
@@ -151,6 +152,10 @@ export async function importDocuments(
       pages = [{ text }];
     }
     signal.throwIfAborted();
+    if (deep && kind === "pdf") {
+      pages = pages.map((page) => page.text.replace(/\s/gu, "").length < 60
+        ? { ...page, extraction: "sparse" as const } : page);
+    }
     if (kind === "pdf") remainingPages -= pages.length;
     remaining -= pages.reduce((length, page) => length + page.text.length, 0);
     if (remaining < 0)
