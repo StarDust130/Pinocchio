@@ -1,5 +1,5 @@
 import { Menu } from "@base-ui/react/menu";
-import { ArrowUpRight, Ellipsis, Eye } from "lucide-react";
+import { ArrowUpRight, Ellipsis, Eye, Files } from "lucide-react";
 import { lazy, Suspense, useRef, useState } from "react";
 import { Upload } from "@/components/animate-ui/icons/upload";
 import type { Evidence, SourceText, Verdict } from "@/engine";
@@ -125,6 +125,7 @@ export function SourcePanel({
       aria-labelledby="reference-title"
     >
       <div className="panel-title">
+        <Files className="editor-icon" aria-hidden="true" />
         <div>
           <h2 id="reference-title">Reference</h2>
           <p>
