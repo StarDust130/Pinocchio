@@ -19,7 +19,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. Paste or upload reference material, enter an answer, and select **Check claims**. The summary appears above the editors. Open a highlighted claim or expand its result to inspect the verdict, reason, and original source text. PDF evidence opens on the relevant page of the extracted text. Quick works without an API key or model download.
+Open http://127.0.0.1:3000. Paste or upload reference material, enter an answer, and select **Check claims**. The summary appears below the editors. Open a highlighted claim or expand its result to inspect the verdict, reason, and original source text. PDF evidence opens the relevant page and shows the exact quotation. Quick works without an API key or model download.
 
 ```bash
 npm run evaluate -- --reference datasets/policy.txt --answer datasets/answer.txt
@@ -30,6 +30,14 @@ npm run build
 ```
 
 For browser checks, install Chromium with `npx playwright install chromium`, run `npm run build`, then run `npm run test:e2e`.
+
+### Test Deep locally
+
+Set `AI_GATEWAY_API_KEY` in `.env.local`. The judge and embedding model default to `google/gemini-2.5-flash-lite` and `google/text-embedding-005`. Leave `PINOCCHIO_JUDGE_MODEL` and `PINOCCHIO_EMBEDDING_MODEL` unset to use those defaults, or set them to those exact values.
+
+Set `PINOCCHIO_HOSTED_ENABLED=true` in `.env.local`, restart with `npm run dev`, and open **http://127.0.0.1:3000**. You can instead run `npm run dev:deep` to opt in explicitly. Both launchers accept a port argument such as `-- 3433` and bind to the loopback interface. Use the exact address printed by the launcher.
+
+Select Deep and click **Agree & continue →** to grant cloud-processing consent. **Remember my documents on this device** is optional. The local setting applies only to the loopback development server. Production and Vercel deployments keep the route closed. If the Playground is ready but Gateway refuses a check, verify the team’s credits and model access in the Gateway dashboard.
 
 ## 🔍 What does it do?
 
@@ -59,7 +67,7 @@ The CLI and playground use the same framework-independent TypeScript evaluator.
 | --- | --- |
 | ⚡ Quick | Local rules; no model or API key. |
 | 🧠 Semantic | Local rules and an opt-in NLI model in the browser. First setup needs about 123 MB for model and runtime. |
-| 🔬 Deep | Planned. |
+| 🔬 Deep | Restricted local cloud testing. |
 
 Groundedness is the fraction of extracted factual claims that are supported. The detailed verdicts show what is contradicted, unsupported, or uncertain even when the fraction is high. An answer with zero extracted factual claims has a score of N/A.
 
