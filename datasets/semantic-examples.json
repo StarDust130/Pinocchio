@@ -1,0 +1,83 @@
+[
+  {
+    "id": "support",
+    "group": "💬 WAWM · AI assistants",
+    "title": "Customer support conversation",
+    "difficulty": "Moderate",
+    "description": "Check what happens after a ticket is filed.",
+    "reference": "Customers receive a confirmation email after submitting a support ticket. The support desk opens on weekdays.\n\nUrgent billing cases receive priority. Live chat is unavailable on weekends.",
+    "answer": "You’ll get an email confirming we received your ticket. Billing emergencies are handled first. The support desk is open on weekdays."
+  },
+  {
+    "id": "refunds",
+    "group": "💬 WAWM · AI assistants",
+    "title": "Refund policies and exceptions",
+    "difficulty": "Hard",
+    "description": "Look for qualifications hidden in friendly advice.",
+    "reference": "Premium members receive complimentary delivery on all purchases. Unopened products may be returned within 30 days of delivery.\n\nPersonalized products are excluded from returns. Refunds are processed within seven business days.",
+    "answer": "As a premium member, you won’t pay for shipping. You have 30 days after delivery to send back unopened items. Customized products can also be returned. Refunds are processed within seven business days."
+  },
+  {
+    "id": "benefits",
+    "group": "💬 WAWM · AI assistants",
+    "title": "Invented customer benefits",
+    "difficulty": "Moderate",
+    "description": "Separate listed perks from added promises.",
+    "reference": "Gold members get complimentary delivery. They receive early access to seasonal sales.\n\nThe loyalty desk handles account questions by email. Gift wrapping is available at checkout for a fee.",
+    "answer": "Gold members pay for delivery. Gift wrapping is free. Gold members receive a personal shopping adviser."
+  },
+  {
+    "id": "plants",
+    "group": "🎓 Academy · AI tutoring",
+    "title": "Understanding photosynthesis",
+    "difficulty": "Moderate",
+    "description": "Compare a tutor’s rewording with the lesson.",
+    "reference": "Plants use light energy to make sugars from water and carbon dioxide. Oxygen is released during photosynthesis.\n\nChlorophyll absorbs light. Roots absorb water from the soil.",
+    "answer": "Plants turn light energy into chemical energy stored in sugar. Photosynthesis releases oxygen. Chlorophyll takes in light."
+  },
+  {
+    "id": "newton",
+    "group": "🎓 Academy · AI tutoring",
+    "title": "Explaining Newton’s laws",
+    "difficulty": "Hard",
+    "description": "Check a familiar explanation for hidden mistakes.",
+    "reference": "An object at rest stays at rest when the net external force is zero. A net force causes acceleration.\n\nAn action and reaction have equal magnitudes and opposite directions. They act on different objects.",
+    "answer": "A stationary object stays still if the forces balance. A net force makes an object accelerate. The action and reaction both act on the same object."
+  },
+  {
+    "id": "misconceptions",
+    "group": "🎓 Academy · AI tutoring",
+    "title": "Concepts and misconceptions",
+    "difficulty": "Moderate",
+    "description": "Review a mixed explanation of the seasons.",
+    "reference": "Earth’s axial tilt causes the seasons. A hemisphere receives more direct sunlight during its summer.\n\nEarth is closest to the Sun in early January. This happens during winter in the Northern Hemisphere.",
+    "answer": "Earth’s axial tilt has no effect on seasons. A hemisphere gets less direct sunlight in its summer. Earth is closest to the Sun in July."
+  },
+  {
+    "id": "safety",
+    "group": "🦺 Assure · Inspection",
+    "title": "Workplace safety requirements",
+    "difficulty": "Hard",
+    "description": "Check whether a summary drops a required step.",
+    "reference": "Operators may start the press only after inspecting the guards and recording the inspection.\n\nVisitors remain behind the painted line. The supervisor logs incidents.",
+    "answer": "Operators can start the press without inspecting the guards as long as they record the inspection. Visitors can cross the painted line."
+  },
+  {
+    "id": "inspection",
+    "group": "🦺 Assure · Inspection",
+    "title": "Equipment inspection report",
+    "difficulty": "Moderate",
+    "description": "Check observations against a written report.",
+    "reference": "The lift has a cracked hydraulic hose. The emergency stop button works.\n\nThe service team tagged the lift out of use. The maintenance record lists the next inspection for October.",
+    "answer": "The emergency stop is functional. The hydraulic hose has a crack. The team removed the lift from service."
+  },
+  {
+    "id": "facility",
+    "group": "🦺 Assure · Inspection",
+    "title": "Facility compliance assessment",
+    "difficulty": "Hard",
+    "description": "Review a summary that mixes observation and speculation.",
+    "reference": "The loading bay has an obstructed exit. The east stairwell is clear.\n\nAlarm testing is scheduled for Friday. The fire panel shows a fault in the storage room.",
+    "answer": "The east stairs are unobstructed. The loading bay exit is clear, and the alarms were tested successfully this morning. The storage room fire panel indicates a fault."
+  }
+]
