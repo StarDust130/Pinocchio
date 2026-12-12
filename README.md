@@ -8,7 +8,7 @@ Built for the SafeAI **Grounded or not** take-home. The goal is a small, trustwo
 
 ## 🚦 Current status
 
-The Wooden Notebook playground supports local TXT and text-based PDF imports, highlighted evidence, and JSON reports. Quick uses deterministic rules in the browser and text-file CLI. Semantic adds an optional model for differently worded claims. Open Benchmark to inspect a saved held-out baseline, run the engines locally, and inspect individual failures. See the [benchmark guide](docs/benchmark.md) and [known limitations](docs/limitations.md).
+The Wooden Notebook playground supports local TXT and text-based PDF imports, highlighted evidence, and JSON reports. Quick uses deterministic rules in the browser and text-file CLI. Semantic adds an optional model for differently worded claims. Open Benchmark to compare three measured engines, explore individual failures, or resume a local run. See the [benchmark guide](docs/benchmark.md) and [known limitations](docs/limitations.md).
 
 ## 🚀 Run locally
 
@@ -83,7 +83,7 @@ Groundedness is the fraction of extracted factual claims that are supported. The
 ## 🧪 Planned product
 
 - **Agent Sandbox:** real AI answers, strict/balanced/stress-test profiles, monitoring and bounded guardrails.
-- **Benchmark Lab follow-up:** human-review the gold labels and measure hosted cost once Deep is available.
+- **Benchmark Lab follow-up:** review the [v2 labels](docs/benchmark-review.md) and freeze approved cases before scoring. The current comparison uses provisional v1 labels.
 
 ## 🛠️ Stack
 
