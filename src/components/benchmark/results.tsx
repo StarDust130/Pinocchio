@@ -5,6 +5,10 @@ import { Popover } from "@base-ui/react/popover";
 import Link from "next/link";
 import {
   ArrowUpRight,
+  ChartColumn,
+  Grid2X2,
+  Files,
+  CodeXml,
   ChevronDown,
   Search,
   SlidersHorizontal,
@@ -36,6 +40,10 @@ import type {
 } from "@/benchmark/runner";
 import type { ClaimResult, Verdict } from "@/engine";
 import { verdicts as verdictStyle } from "@/components/notebook/result-view";
+
+import { Overview } from "./overview";
+import { accuracyInterval } from "@/benchmark/insights";
+import { usePreference } from "./session";
 
 type Run = BenchmarkReport["runs"][number];
 type Metrics = Run["metrics"];
@@ -190,7 +198,9 @@ function Technical({ claim }: { claim: ClaimResult }) {
             ))}
           </div>
         ))
-      ) : <p>{claim.reason}</p>}
+      ) : (
+        <p>{claim.reason}</p>
+      )}
     </details>
   );
 }
@@ -337,6 +347,15 @@ function Inspector({ item, runs }: { item: BenchmarkCase; runs: Run[] }) {
                     <p>
                       <b>{engineName(id)}</b> · {actualText(row)}
                     </p>
+                    {row?.outcome === "error" &&
+                      result?.deepChecks?.map(
+                        (check, i) =>
+                          check.validation.issues.length > 0 && (
+                            <p key={i}>
+                              Validation · {check.validation.issues.join(", ")}
+                            </p>
+                          ),
+                      )}
                     {actual && (
                       <>
                         <p>{actual.reason}</p>
@@ -395,15 +414,27 @@ function RunDiagnostics({ id, result }: { id: string; result: CaseRun }) {
 }
 
 function Explorer({ items, runs }: { items: BenchmarkCase[]; runs: Run[] }) {
-  const [query, setQuery] = useState("");
-  const [outcome, setOutcome] = useState<
+  const [query, setQuery] = usePreference<string>("case-query", "");
+  const [outcome, setOutcome] = usePreference<
     OutcomeFilter | "missed-contradiction"
-  >("all");
-  const [category, setCategory] = useState("");
-  const [difficulty, setDifficulty] = useState("");
-  const [engine, setEngine] = useState("");
+  >("outcome", "all", [...Object.keys(outcomes), "missed-contradiction"]);
+  const [categoryChoice, setCategory] = usePreference<string>(
+    "case-category",
+    "",
+  );
+  const [difficulty, setDifficulty] = usePreference<string>(
+    "case-difficulty",
+    "",
+  );
+  const [engineChoice, setEngine] = usePreference<string>("case-engine", "");
   const [open, setOpen] = useState("");
   const tags = [...new Set(items.flatMap((item) => item.categories))];
+  const category = tags.some((tag) => tag === categoryChoice)
+    ? categoryChoice
+    : "";
+  const engine = runs.some((r) => r.engine === engineChoice)
+    ? engineChoice
+    : "";
   const filtered = items.filter(
     (item) =>
       (!category || item.categories.some((tag) => tag === category)) &&
@@ -620,13 +651,9 @@ function Hash({ value }: { value: string }) {
   );
 }
 
-function DeepPlaceholder() {
-  return (
-    <div className="lab-deep">
-      <p>🔬 Deep</p>
-      <small>Available for bounded local cloud samples</small>
-    </div>
-  );
+function Interval({ run }: { run: Run }) {
+  const bounds = accuracyInterval(run.cases);
+  return <>{bounds ? bounds.map(percent).join(" – ") : "N/A"}</>;
 }
 
 export function BenchmarkResults({
@@ -634,15 +661,31 @@ export function BenchmarkResults({
   track,
   onTrack,
   origin,
+  running,
 }: {
+  running: boolean;
   report: BenchmarkReport;
   track: Track;
   onTrack: (track: Track) => void;
   origin: "saved" | "live";
 }) {
+  const [tab, setTab] = usePreference<string>("tab", "overview", [
+    "overview",
+    "categories",
+    "tests",
+    "technical",
+  ]);
+  const [tagFilter, setTagFilter] = usePreference<string>("tag", "");
+  const [engineFilter, setEngineFilter] = usePreference<string>(
+    "breakdown",
+    "",
+  );
   const available = [...new Set(report.runs.map((run) => run.track))];
   const active = available.includes(track) ? track : available[0];
   const runs = report.runs.filter((run) => run.track === active);
+  const visibleRuns = runs.some((run) => run.engine === engineFilter)
+    ? runs.filter((run) => run.engine === engineFilter)
+    : runs;
   const tags = [
     ...new Set(runs.flatMap((run) => Object.keys(run.categories))),
   ] as (keyof typeof categories)[];
@@ -676,163 +719,165 @@ export function BenchmarkResults({
   return (
     <>
       <div className="lab-report-meta">
-        <p>
-          {origin === "saved"
-            ? "Saved historical measurement"
-            : "Fresh local measurement"}{" "}
-          · <b>{report.status}</b> · {suites} · {report.dataset.caseIds.length}{" "}
-          scenarios · {report.runs[0]?.metrics.total ?? 0} gold claims
+        <p
+          aria-label={
+            origin === "saved"
+              ? "Saved historical measurement"
+              : "Fresh local measurement"
+          }
+        >
+          {origin === "live" && (
+            <>
+              {report.dataset.caseIds.length <= 3
+                ? "Sample"
+                : reportCases.length ===
+                      cases.filter((c) => c.suite === suites).length ||
+                    reportCases.length === cases.length
+                  ? "Full suite"
+                  : "Subset"}{" "}
+              · {running ? "In progress" : report.status} ·{" "}
+            </>
+          )}
+          {suites} · {report.dataset.caseIds.length} scenarios ·{" "}
+          {runs[0].metrics.total} gold claims · {report.startedAt.slice(0, 10)}{" "}
+          UTC
         </p>
-        <p>
-          {report.environment.runtime} · {report.startedAt.slice(0, 10)} UTC ·
-          AI-authored labels, awaiting human review
-        </p>
+        <span title="AI-authored labels awaiting human review">
+          Provisional AI labels
+        </span>
       </div>
       {report.status !== "completed" && (
         <p role="status" className="lab-incomplete">
-          Incomplete report. Errors and unrun claims remain in the gold
-          denominator.
+          {running
+            ? "In progress"
+            : report.pauseUntil
+              ? "Paused"
+              : report.status === "cancelled"
+                ? "Cancelled. Incomplete report."
+                : "Incomplete report."}{" "}
+          {runs
+            .filter((r) => r.metrics.errors || r.metrics.unrun)
+            .map((r) => {
+              const m = r.metrics;
+              return (
+                <span key={r.engine}>
+                  {engineName(r.engine).split(" ").at(-1)} · {m.errors} errors ·{" "}
+                  {m.missing} missing · {m.unrun} unrun.{" "}
+                </span>
+              );
+            })}
+          All gold claims count toward accuracy.
+          {!running &&
+            origin === "live" &&
+            " " +
+              (runs
+                .flatMap((run) => run.cases.flatMap((item) => item.errors))
+                .at(-1) ?? "")}
         </p>
       )}
-      {available.length > 1 && (
-        <div
-          className="lab-segment lab-track"
-          role="group"
-          aria-label="Report evaluation track"
-        >
-          {available.map((value) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={active === value}
-              onClick={() => onTrack(value)}
+      <Tabs.Root value={tab} onValueChange={setTab} className="lab-tabs">
+        <div className="lab-nav">
+          <Tabs.List className="lab-tabs-list" aria-label="Benchmark views">
+            <Tabs.Tab value="overview">
+              <ChartColumn />
+              Overview
+            </Tabs.Tab>
+            <Tabs.Tab value="categories">
+              <Grid2X2 />
+              Categories
+            </Tabs.Tab>
+            <Tabs.Tab value="tests">
+              <Files />
+              Cases
+            </Tabs.Tab>
+            <Tabs.Tab value="technical">
+              <CodeXml />
+              Technical
+            </Tabs.Tab>
+          </Tabs.List>
+          {available.length > 1 ? (
+            <div
+              className="lab-segment lab-track"
+              role="group"
+              aria-label="Report evaluation track"
             >
-              {value === "atomic" ? "Standalone claims" : "End-to-end answer"}
-            </button>
-          ))}
+              {available.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={active === value}
+                  onClick={() => onTrack(value)}
+                >
+                  {value === "atomic" ? "Standalone claims" : "End-to-end"}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="lab-note">
+              {active === "atomic" ? "Standalone claims" : "End-to-end"}
+            </span>
+          )}
         </div>
-      )}
-      <Tabs.Root defaultValue="overview" className="lab-tabs">
-        <Tabs.List className="lab-tabs-list" aria-label="Benchmark views">
-          <Tabs.Tab value="overview">📊 Overview</Tabs.Tab>
-          <Tabs.Tab value="categories">🧩 Categories</Tabs.Tab>
-          <Tabs.Tab value="tests">🔎 Tests</Tabs.Tab>
-          <Tabs.Tab value="technical">🧪 Technical</Tabs.Tab>
-        </Tabs.List>
         <Tabs.Panel value="overview">
-          <p className="lab-note">
-            {active === "atomic"
-              ? "Standalone claims go directly to verification."
-              : "Complete answers are split and checked. Missing claims count against accuracy."}
-          </p>
-          <div className="lab-comparison">
-            {runs.map(({ engine, metrics }) => (
-              <section className="lab-engine" data-engine={engine} key={engine}>
-                <h3>{engineName(engine)}</h3>
-                <p>
-                  <strong>{percent(metrics.accuracy)}</strong>{" "}
-                  <span>verdict accuracy</span>
-                </p>
-                <div className="lab-bar" aria-hidden="true">
-                  <i style={{ width: percent(metrics.accuracy ?? 0) }} />
-                </div>
-                <dl>
-                  <div>
-                    <dt>Correct verdicts</dt>
-                    <dd>
-                      {metrics.correct} / {metrics.total}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Wrong approvals</dt>
-                    <dd>{metrics.falseApprovals + (metrics.deep?.extraApprovals ?? 0)}</dd>
-                  </div>
-                  <div>
-                    <dt>Not sure</dt>
-                    <dd>{percent(metrics.abstention)}</dd>
-                  </div>
-                  <div>
-                    <dt>{metrics.deep ? "Median check" : "Median time"}</dt>
-                    <dd>{milliseconds(metrics.p50Ms)}</dd>
-                  </div>
-                  {metrics.deep && (
-                    <>
-                      <div><dt>Gateway requests</dt><dd>{metrics.deep.gatewayRequests}</dd></div>
-                      <div>
-                        <dt>Reported cost</dt>
-                        <dd>
-                          {metrics.deep.unknownCostOperations ? (
-                            metrics.deep.knownCostUsd > 0 ? `$${metrics.deep.knownCostUsd.toFixed(6)} + unknown` : "Unknown"
-                          ) : `$${metrics.deep.knownCostUsd.toFixed(6)}`}
-                        </dd>
-                      </div>
-                    </>
-                  )}
-                </dl>
-              </section>
-            ))}
-            {!runs.some(({ engine }) => engine === "deep") && (
-              <DeepPlaceholder />
-            )}
-          </div>
-          <p className="lab-summary">
-            Benchmark accuracy measures how often the checker agrees with the
-            expected verdict. Playground groundedness measures how much of an
-            answer the source supports.
-          </p>
-          {runs.length > 1 && report.status === "completed" && (
+          {active === "atomic" && (
             <p className="lab-note">
-              {runs
-                .map(
-                  ({ engine, metrics }) =>
-                    `${engineName(engine)} missed ${metrics.missedContradictions} contradictions and flagged ${metrics.falseContradictions} incorrectly`,
-                )
-                .join(". ")}
-              .
+              Standalone claims go directly to verification.
             </p>
           )}
-          <div className="lab-table-scroll">
-            <table className="lab-table lab-overview-table">
-              <thead>
-                <tr>
-                  <th scope="col">Other outcomes</th>
-                  {runs.map(({ engine }) => (
-                    <th key={engine} scope="col">
-                      {engineName(engine)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <th scope="row">Missed contradictions</th>
-                  {runs.map(({ engine, metrics }) => (
-                    <td key={engine}>{metrics.missedContradictions}</td>
-                  ))}
-                </tr>
-                <tr>
-                  <th scope="row">Extra supported predictions</th>
-                  {runs.map(({ engine, cases }) => (
-                    <td key={engine}>
-                      {
-                        cases
-                          .flatMap((item) => item.extra)
-                          .filter((claim) => claim.verdict === "supported")
-                          .length
-                      }
-                    </td>
-                  ))}
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p className="lab-note">
-            Wrong approvals count claims matched to an expected verdict. Extra
-            supported predictions are unmatched claims the engine marked
-            supported.
-          </p>
+          <Overview runs={runs} />
         </Tabs.Panel>
         <Tabs.Panel value="technical">
+          <p className="lab-note">
+            {report.environment.runtime} · Active run time{" "}
+            {milliseconds(report.wallMs ?? null)} ·{" "}
+            {report.scoringVersion ?? "strict-v1"} ·{" "}
+            {report.environment.engineVersion !==
+            process.env.NEXT_PUBLIC_ENGINE_VERSION
+              ? "Historical engine version"
+              : "Current engine version"}
+          </p>
+          {runs.map(
+            ({ engine, metrics: { deep }, setupMs, cases }) =>
+              deep && (
+                <section key={engine} className="lab-matrix">
+                  <h3>Deep usage</h3>
+                  <p>
+                    Gateway {deep.gatewayRequests} · Cloudflare{" "}
+                    {deep.cloudflareRequests ?? "Unknown"} · Reported neurons{" "}
+                    {deep.knownNeurons ?? "Unknown"}
+                  </p>
+                  <p>
+                    Reported tokens · {deep.knownInputTokens} input ·{" "}
+                    {deep.knownOutputTokens} output
+                  </p>
+                  <p>
+                    Reported cost ·{" "}
+                    {deep.knownCostUsd > 0 || !deep.unknownCostOperations
+                      ? "$" + deep.knownCostUsd.toFixed(7)
+                      : "Unknown"}{" "}
+                    · {deep.unknownAttempts ?? deep.unknownCostOperations}{" "}
+                    attempts without reported cost
+                  </p>
+                  <p>
+                    Setup {milliseconds(setupMs)} · Preparation{" "}
+                    {milliseconds(
+                      deep.preparationSamplesMs.reduce((a, b) => a + b, 0),
+                    )}{" "}
+                    · Retry {milliseconds(deep.retryMs ?? null)} · Longest queue
+                    wait{" "}
+                    {milliseconds(
+                      Math.max(...cases.map((c) => c.queueMs ?? 0)),
+                    )}
+                  </p>
+                  <p>
+                    Decisions · {deep.decisions.accept} accept ·{" "}
+                    {deep.decisions.review} review · {deep.decisions.reject}{" "}
+                    reject
+                  </p>
+                </section>
+              ),
+          )}
+
           <details className="lab-analysis" open>
             <summary>
               <b>Verdict, extraction and evidence metrics</b>
@@ -856,6 +901,39 @@ export function BenchmarkResults({
                   </tr>
                 </thead>
                 <tbody>
+                  <tr>
+                    <th scope="row">
+                      Accuracy · 95% interval
+                      <small>
+                        2,000 scenario bootstrap samples · seed 1729. Small
+                        suites can give unstable bounds.
+                      </small>
+                    </th>
+                    {runs.map((run) => (
+                      <td key={run.engine}>
+                        {run.metrics.unrun === 0 && !running ? (
+                          <Interval run={run} />
+                        ) : (
+                          "N/A"
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <th scope="row">
+                      Extra approvals
+                      <small>Unmatched supported predictions</small>
+                    </th>
+                    {runs.map((run) => (
+                      <td key={run.engine}>
+                        {
+                          run.cases
+                            .flatMap((c) => c.extra)
+                            .filter((c) => c.verdict === "supported").length
+                        }
+                      </td>
+                    ))}
+                  </tr>
                   {measurements.map(([name, description, display]) => (
                     <tr key={name}>
                       <th scope="row">
@@ -943,6 +1021,11 @@ export function BenchmarkResults({
             </summary>
             <p className="lab-note">
               AI-authored labels, awaiting human review.{" "}
+              <Link className="lab-link" href="/benchmark/review">
+                Review v2 labels ↗
+              </Link>
+              <br />
+              Schema v{report.schemaVersion} · Strict v1 evidence ·{" "}
               {report.environment.runtime}
             </p>
             <p className="lab-note">
@@ -975,6 +1058,40 @@ export function BenchmarkResults({
                 <h2 id="category-title">Accuracy by category</h2>
               </div>
             </div>
+            <div className="lab-fields">
+              <label>
+                Category
+                <select
+                  value={tags.some((t) => t === tagFilter) ? tagFilter : ""}
+                  onChange={(e) => setTagFilter(e.target.value)}
+                >
+                  <option value="">All categories</option>
+                  {tags.map((t) => (
+                    <option key={t} value={t}>
+                      {categories[t]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Engine
+                <select
+                  value={
+                    runs.some((r) => r.engine === engineFilter)
+                      ? engineFilter
+                      : ""
+                  }
+                  onChange={(e) => setEngineFilter(e.target.value)}
+                >
+                  <option value="">All measured engines</option>
+                  {runs.map((r) => (
+                    <option key={r.engine} value={r.engine}>
+                      {engineName(r.engine)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <p className="lab-note">
               Categories can overlap. Each row shows correct verdicts out of all
               gold claims in its scenarios.
@@ -989,7 +1106,7 @@ export function BenchmarkResults({
                 <thead>
                   <tr>
                     <th scope="col">Category</th>
-                    {runs.map((run) => (
+                    {visibleRuns.map((run) => (
                       <th scope="col" key={run.engine}>
                         {engineName(run.engine)}
                       </th>
@@ -997,37 +1114,42 @@ export function BenchmarkResults({
                   </tr>
                 </thead>
                 <tbody>
-                  {tags.map((tag) => (
-                    <tr key={tag}>
-                      <th scope="row">{categories[tag]}</th>
-                      {runs.map((run) => {
-                        const metric = run.categories[tag];
-                        return (
-                          <td key={run.engine} data-engine={run.engine}>
-                            {metric ? (
-                              <>
-                                <span>
-                                  {percent(metric.accuracy)}{" "}
-                                  <small>
-                                    · {metric.correct}/{metric.total}
-                                  </small>
-                                </span>
-                                <div className="lab-bar" aria-hidden="true">
-                                  <i
-                                    style={{
-                                      width: percent(metric.accuracy ?? 0),
-                                    }}
-                                  />
-                                </div>
-                              </>
-                            ) : (
-                              "N/A"
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
+                  {tags
+                    .filter(
+                      (t) =>
+                        !tags.some((k) => k === tagFilter) || t === tagFilter,
+                    )
+                    .map((tag) => (
+                      <tr key={tag}>
+                        <th scope="row">{categories[tag]}</th>
+                        {visibleRuns.map((run) => {
+                          const metric = run.categories[tag];
+                          return (
+                            <td key={run.engine} data-engine={run.engine}>
+                              {metric ? (
+                                <>
+                                  <span>
+                                    {percent(metric.accuracy)}{" "}
+                                    <small>
+                                      · {metric.correct}/{metric.total}
+                                    </small>
+                                  </span>
+                                  <div className="lab-bar" aria-hidden="true">
+                                    <i
+                                      style={{
+                                        width: percent(metric.accuracy ?? 0),
+                                      }}
+                                    />
+                                  </div>
+                                </>
+                              ) : (
+                                "N/A"
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
                 </tbody>
               </table>
             </div>
