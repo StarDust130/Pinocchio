@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { Popover } from "@base-ui/react/popover";
+import { Tabs } from "@base-ui/react/tabs";
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, ChevronDown } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { Copy } from "@/components/animate-ui/icons/copy";
 import { RotateCcw } from "@/components/animate-ui/icons/rotate-ccw";
 import { Button } from "@/components/ui/button";
@@ -19,7 +21,15 @@ import {
   type ImportProgress,
   type ReferenceDocument,
 } from "@/lib/documents";
+import { hasCachedSemanticModel, modelBytes } from "@/engine/semantic-model";
+import {
+  createSemanticWorker,
+  semanticRequest,
+  type SemanticActivity,
+} from "@/lib/semantic-client";
 import examples from "../../../datasets/examples.json";
+import semanticExamples from "../../../datasets/semantic-examples.json";
+import semanticLabels from "../../../datasets/semantic-example-labels.json";
 import {
   AnnotatedAnswer,
   Findings,
@@ -28,6 +38,7 @@ import {
 } from "./findings";
 import { Mascot, mascotState, noseScale } from "./mascot";
 import { orderClaims } from "./result-view";
+import { SemanticConsent } from "./semantic-consent";
 import { SourcePanel, type SourceAddress } from "./source-panel";
 
 const exampleNames: Record<string, string> = {
@@ -36,6 +47,21 @@ const exampleNames: Record<string, string> = {
   mixed: "Mixed verdicts",
 };
 const initial = examples.find(({ id }) => id === "mixed") ?? examples[0];
+const groups = [...new Set(semanticExamples.map(({ group }) => group))];
+const libraryExamples = semanticExamples.map((item) => {
+  const labels: string[] = Object.values(
+    semanticLabels[item.id as keyof typeof semanticLabels],
+  );
+  const expected = labels.every((label) => label === "supported")
+    ? "✅ Supported"
+    : labels.includes("supported")
+      ? "🧐 Mixed"
+      : labels.includes("contradicted")
+        ? "❌ Contradicted"
+        : "🔍 Unsupported";
+  return { ...item, expected };
+});
+type ActiveMode = EvaluationResult["mode"];
 
 interface Report {
   result: EvaluationResult;
@@ -64,12 +90,20 @@ export function Workspace() {
   const [evaluating, setEvaluating] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [mode, setMode] = useState<ActiveMode>("quick");
+  const [consent, setConsent] = useState(false);
+  const [modelReady, setModelReady] = useState(false);
+  const [activity, setActivity] = useState<SemanticActivity | null>(null);
+  const worker = useRef<Worker | null>(null);
   const operation = useRef<AbortController | null>(null);
   const revision = useRef(0);
 
   useEffect(
     () => () => {
       operation.current?.abort();
+      operation.current = null;
+      worker.current?.terminate();
+      worker.current = null;
       revision.current++;
     },
     [],
@@ -114,7 +148,9 @@ export function Workspace() {
   }
 
   function changeExample(id: string) {
-    const entry = examples.find((item) => item.id === id);
+    const entry = (mode === "quick" ? examples : semanticExamples).find(
+      (item) => item.id === id,
+    );
     if (!entry || operation.current) return;
     invalidate();
     setDocuments([]);
@@ -129,7 +165,80 @@ export function Workspace() {
     operation.current = null;
     setProgress(null);
     setEvaluating(false);
+    setActivity(null);
+    if (evaluating && mode === "semantic") releaseModel();
     setNotice("Operation cancelled.");
+  }
+
+  function releaseModel() {
+    worker.current?.terminate();
+    worker.current = null;
+    setModelReady(false);
+  }
+
+  function changeMode(next: ActiveMode) {
+    if (progress || next === mode) return;
+    cancel();
+    invalidate();
+    setMode(next);
+    setConsent(false);
+    if (next === "semantic") {
+      if (worker.current && modelReady)
+        setNotice("Local model ready. You can check claims now.");
+      else void loadModel(true);
+    }
+  }
+
+  async function loadModel(cacheOnly = false) {
+    if (operation.current) return;
+    setConsent(false);
+    const controller = new AbortController();
+    operation.current = controller;
+    setError("");
+    setNotice("");
+    setEvaluating(true);
+    setActivity({ type: "download", bytes: 0 });
+    try {
+      if (cacheOnly) {
+        const cached = await hasCachedSemanticModel();
+        if (operation.current !== controller) return;
+        if (!cached) {
+          setConsent(true);
+          return;
+        }
+      }
+      worker.current = createSemanticWorker();
+      await semanticRequest(
+        worker.current,
+        { type: "load", cacheOnly },
+        controller.signal,
+        (value) => {
+          if (operation.current === controller) setActivity(value);
+        },
+      );
+      if (operation.current !== controller) return;
+      setModelReady(true);
+      setNotice("Local model ready. You can check claims now.");
+    } catch (failure) {
+      if (operation.current === controller) {
+        releaseModel();
+        if (cacheOnly) {
+          setConsent(true);
+          return;
+        }
+        setError(
+          failure instanceof Error
+            ? failure.message
+            : "The local model could not load.",
+        );
+      }
+    } finally {
+      if (operation.current === controller) {
+        operation.current = null;
+        setActivity(null);
+        setEvaluating(false);
+      }
+    }
   }
 
   function reset() {
@@ -213,11 +322,17 @@ export function Workspace() {
     });
   }
 
-  async function run() {
+  async function run(requestedMode = mode) {
     if (!canEvaluate || operation.current) return;
+    const semanticWorker = requestedMode === "semantic" ? worker.current : null;
+    if (requestedMode === "semantic" && (!semanticWorker || !modelReady)) {
+      setConsent(true);
+      return;
+    }
     const controller = new AbortController();
     operation.current = controller;
     invalidate();
+    const startedRevision = revision.current;
     setEvaluating(true);
     try {
       // Let the browser paint the busy state before the bounded synchronous check.
@@ -226,7 +341,22 @@ export function Workspace() {
       );
       if (operation.current !== controller) return;
       const start = performance.now();
-      const result = evaluate({ sources, answer });
+      const result = semanticWorker
+        ? await semanticRequest(
+            semanticWorker,
+            { type: "evaluate", input: { sources, answer } },
+            controller.signal,
+            (value) => {
+              if (operation.current === controller) setActivity(value);
+            },
+          )
+        : evaluate({ sources, answer });
+      if (
+        !result ||
+        operation.current !== controller ||
+        revision.current !== startedRevision
+      )
+        return;
       const duration = performance.now() - start;
       setReport({
         result,
@@ -264,15 +394,20 @@ export function Workspace() {
             ?.scrollIntoView({ block: "nearest" });
         }
       });
-    } catch {
-      if (operation.current === controller)
+    } catch (failure) {
+      if (operation.current === controller) {
+        if (semanticWorker) releaseModel();
         setError(
-          "Quick could not evaluate these inputs. Check your sources and try again.",
+          semanticWorker && failure instanceof Error
+            ? failure.message
+            : "Quick could not evaluate these inputs. Check your sources and try again.",
         );
+      }
     } finally {
       if (operation.current === controller) {
         operation.current = null;
         setEvaluating(false);
+        setActivity(null);
       }
     }
   }
@@ -332,6 +467,28 @@ export function Workspace() {
     setNotice("Report downloaded.");
   }
 
+  function renderExamples(
+    items: {
+      id: string;
+      title: string;
+      description: string;
+      expected: string;
+    }[],
+  ) {
+    return items.map(({ id, title, description, expected }) => (
+      <Popover.Close
+        key={id}
+        disabled={busy}
+        aria-pressed={example === id}
+        onClick={() => changeExample(id)}
+      >
+        <strong>{title}</strong>
+        <small>{expected}</small>
+        {description && <span>{description}</span>}
+      </Popover.Close>
+    ));
+  }
+
   return (
     <main
       id="main"
@@ -357,48 +514,162 @@ export function Workspace() {
 
       <div className="notebook-toolbar">
         <div className="modes" role="group" aria-label="Evaluation modes">
-          <span className="mode-current" title="Fast and local">
-            <span aria-hidden="true">⚡</span> Quick <small>Local</small>
-          </span>
-          <span
-            className="mode-upcoming"
-            title="Understand the meaning · Coming later"
+          <button
+            type="button"
+            className={mode === "quick" ? "mode-current" : "mode-option"}
+            disabled={!!progress}
+            aria-pressed={mode === "quick"}
+            onClick={() => changeMode("quick")}
           >
-            <span aria-hidden="true">🧠</span> Semantic <small>Soon</small>
-          </span>
+            <span aria-hidden="true">⚡</span> Quick <small>Local</small>
+          </button>
+          <button
+            type="button"
+            className={mode === "semantic" ? "mode-current" : "mode-option"}
+            disabled={!!progress}
+            aria-pressed={mode === "semantic"}
+            onClick={() => changeMode("semantic")}
+          >
+            <span aria-hidden="true">🧠</span> Semantic{" "}
+            <small>{modelReady ? "Ready" : "On device"}</small>
+          </button>
           <span
             className="mode-upcoming"
             title="Advanced verification · Coming later"
           >
             <span aria-hidden="true">🔬</span> Deep <small>Soon</small>
           </span>
-          <Link className="mode-guide-link" href="/docs#modes">
+          <Link
+            className="mode-guide-link"
+            href={mode === "semantic" ? "/docs#semantic" : "/docs#modes"}
+          >
             How it works <span aria-hidden="true">↗</span>
           </Link>
         </div>
-        <label className="example-select">
-          <span>Example</span>
-          <select
-            aria-label="Load an example"
-            value={example}
-            disabled={busy}
-            onChange={(event) => changeExample(event.target.value)}
-          >
-            <option value="">Choose an example</option>
-            {examples.map(({ id }) => (
-              <option key={id} value={id}>
-                {exampleNames[id] ?? id}
-              </option>
-            ))}
-          </select>
-          <ChevronDown size={14} aria-hidden="true" />
-        </label>
+        <Popover.Root>
+          <Popover.Trigger className="example-library">
+            📚 Example library
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner
+              sideOffset={6}
+              align="end"
+              className="example-positioner"
+            >
+              <Popover.Popup
+                className="example-list"
+                aria-label="Example library"
+              >
+                <p className="example-caption">
+                  Expected outcomes · Synthetic examples
+                </p>
+                {mode === "quick" ? (
+                  renderExamples(
+                    examples.map(({ id }) => ({
+                      id,
+                      title: exampleNames[id],
+                      description: "",
+                      expected:
+                        id === "supported"
+                          ? "✅ Supported"
+                          : id === "unsupported"
+                            ? "🔍 Unsupported"
+                            : "🧐 Mixed",
+                    })),
+                  )
+                ) : (
+                  <Tabs.Root defaultValue={groups[0]}>
+                    <Tabs.List
+                      className="example-tabs"
+                      aria-label="Example category"
+                    >
+                      {groups.map((group) => (
+                        <Tabs.Tab key={group} value={group}>
+                          {group.split(" · ")[0]}
+                        </Tabs.Tab>
+                      ))}
+                    </Tabs.List>
+                    {groups.map((group) => (
+                      <Tabs.Panel key={group} value={group}>
+                        {renderExamples(
+                          libraryExamples.filter(
+                            (item) => item.group === group,
+                          ),
+                        )}
+                      </Tabs.Panel>
+                    ))}
+                  </Tabs.Root>
+                )}
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
       </div>
 
       {error && (
-        <p className="workspace-error" role="alert">
-          {error}
-        </p>
+        <div className="workspace-error">
+          <p role="alert">{error}</p>
+          {mode === "semantic" && !modelReady && (
+            <div className="semantic-error-actions">
+              <button
+                className="text-button"
+                type="button"
+                onClick={() => setConsent(true)}
+              >
+                Retry model setup
+              </button>
+              <button
+                className="text-button"
+                type="button"
+                disabled={!canEvaluate}
+                onClick={() => {
+                  changeMode("quick");
+                  void run("quick");
+                }}
+              >
+                Run Quick instead
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {consent && (
+        <SemanticConsent
+          onConfirm={() => void loadModel()}
+          onCancel={() => setConsent(false)}
+        />
+      )}
+      {mode === "semantic" && evaluating && (
+        <div className="semantic-activity">
+          <div>
+            <p role="status">
+              {activity?.type === "download"
+                ? `Loading model · ${(activity.bytes / 1_000_000).toFixed(1)} / 95.9 MB`
+                : activity?.type === "progress"
+                  ? `Checked ${activity.checked} of ${activity.total} claims`
+                  : activity?.type === "initialize"
+                    ? "Preparing the local runtime…"
+                    : "Preparing claims…"}
+            </p>
+            {activity?.type === "download" && (
+              <progress
+                aria-label="Model files loaded"
+                max={modelBytes}
+                value={activity.bytes}
+              />
+            )}
+            {activity?.type === "progress" && activity.total > 0 && (
+              <progress
+                aria-label="Claims checked"
+                max={activity.total}
+                value={activity.checked}
+              />
+            )}
+          </div>
+          <button type="button" className="text-button" onClick={cancel}>
+            Cancel Semantic
+          </button>
+        </div>
       )}
       {report && (
         <ResultSummary
@@ -414,9 +685,10 @@ export function Workspace() {
           documents={documents}
           view={preview}
           evidence={evidence}
-          contextOnly={
-            selected !== null &&
-            report?.result.claims[selected]?.verdict === "uncertain"
+          verdict={
+            selected === null
+              ? undefined
+              : report?.result.claims[selected]?.verdict
           }
           busy={busy}
           progress={progress}
@@ -544,23 +816,31 @@ export function Workspace() {
             type="button"
             className="primary-button"
             disabled={busy || !canEvaluate}
-            onClick={run}
+            onClick={() => void run()}
           >
             {evaluating ? (
               <>
-                <span className="activity-dot" aria-hidden="true" /> Checking
-                claims…
+                <span className="activity-dot" aria-hidden="true" />{" "}
+                {mode === "semantic" && !modelReady
+                  ? "Loading model…"
+                  : "Checking claims…"}
               </>
             ) : (
               <>
-                Check claims <ArrowRight size={17} aria-hidden="true" />
+                {mode === "semantic" && !modelReady
+                  ? "Set up Semantic"
+                  : "Check claims"}{" "}
+                <ArrowRight size={17} aria-hidden="true" />
               </>
             )}
           </Button>
         </div>
       </div>
       <div className="workspace-status" role="status">
-        {notice || (evaluating ? "Quick is checking the answer." : "")}
+        {notice ||
+          (evaluating && mode === "quick"
+            ? "Quick is checking the answer."
+            : "")}
       </div>
       {report ? (
         <Findings
@@ -595,7 +875,11 @@ export function Workspace() {
         </div>
       ) : null}
       <footer className="notebook-footer">
-        <p>Quick runs locally in your browser.</p>
+        <p>
+          {mode === "semantic"
+            ? "Semantic runs locally in your browser."
+            : "Quick runs locally in your browser."}
+        </p>
       </footer>
     </main>
   );
