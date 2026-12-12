@@ -35,7 +35,7 @@ Atomic runs pass one prepared standalone claim directly to the same verifier, sk
 | Coverage and abstention | Matched non-uncertain verdicts ÷ gold claims, and matched uncertain verdicts ÷ gold claims. Missing, errors and unrun account for any remaining share. |
 | Unnecessary uncertainty | Wrong uncertain verdicts, also reported as a rate over non-uncertain gold claims. Correct uncertainty is separate. |
 | Extraction precision, recall and F1 | Matched spans ÷ predictions, matched spans ÷ gold spans, and their harmonic mean. End-to-end only. |
-| Observed retrieval recall | All gold quote ranges found across scored NLI candidates ÷ gold claims with evidence and observable model assessments. Quick and Semantic rule shortcuts lack comparable candidate traces. |
+| Observed retrieval recall | All gold quote ranges found across scored NLI candidates or Deep's offered ranges ÷ gold claims with evidence and observable retrieval. Rule shortcuts lack comparable candidate traces. |
 | Final evidence correctness | Correct verdict with all gold ranges covered and no unrelated final quote ÷ all gold claims with gold evidence. |
 | Warm p50 and p95 | Nearest-rank percentiles across successful calls after setup. End-to-end times one answer. Atomic times one standalone claim. |
 
@@ -58,8 +58,20 @@ npm run benchmark -- --engine both --suite held-out --track both --model /path/t
 
 The [saved baseline](../public/benchmark-wooden-notebook-v1.json) records the SHA-256 signature of engine and runtime sources, dataset fingerprint, model version, hardware, setup and check latency, and original predictions. The schema version is independent of the dataset version.
 
+### Opt-in Deep samples
+
+Select **Deep (local cloud)** and narrow the run using **Advanced run settings**. A confirmation shows the operation bound before any Gateway request. The run uses the same Deep session and guarded endpoint as the Playground, with synthetic sources and no gold verdicts sent to the judge. Opening a saved report makes no inference requests.
+
+With the Deep development server running on loopback, the CLI can reproduce the same path without handing the CLI a Gateway key:
+
+~~~bash
+npm run benchmark -- --engine deep --suite development --case parcel --track end-to-end --allow-cloud
+~~~
+
+Pass `--deep-url http://127.0.0.1:3433` for a different local port. A sample is capped at 16 estimated cloud operations, including preparation, query embeddings and possible repair. Exceeding that bound requires a smaller subset. The run stops sending cloud requests after an evaluation error. Deep reports include warm check latency, separate preparation samples, validation and retrieval traces, operational decision counts, and available Gateway request, token and cost measurements. Unknown cost is reported separately. These samples do not establish independent accuracy.
+
 ## What the baseline found
 
 On 72 held-out gold claims, Quick matched 5 verdicts and Semantic matched 23. Each engine produced the same verdict totals on both tracks. Quick missed 18 contradictions and Semantic missed 10. Semantic also made two false contradictions. Neither engine made a false approval on this set, and both often abstained. All 72 end-to-end gold spans were matched. Each engine also produced one extra prediction.
 
-This is one small synthetic English suite. It does not estimate general production accuracy. Candidate recall is conditional on captured model assessments. Evidence scoring compares authored ranges, so alternative valid citations may fail. The lab has no human adjudication or uncertainty intervals. Deep and cost measurement are reserved for a future phase.
+This is one small synthetic English suite. It does not estimate general production accuracy. Candidate recall is conditional on observed retrieval. Evidence scoring compares authored ranges, so alternative valid citations may fail. The lab has no human adjudication or uncertainty intervals. The historical report contains Quick and Semantic measurements only.
