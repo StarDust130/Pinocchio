@@ -169,7 +169,17 @@ export function ResultSummary({
         </ul>
         <div className="summary-actions">
           {claims.length > 0 && (
-            <a className="text-button review-link" href="#evidence-inspector">
+            <a
+              className="text-button review-link"
+              href="#evidence-inspector"
+              onClick={(event) => {
+                event.preventDefault();
+                window.history.pushState(null, "", "#evidence-inspector");
+                document
+                  .getElementById("evidence-inspector")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+            >
               Review claims
             </a>
           )}
