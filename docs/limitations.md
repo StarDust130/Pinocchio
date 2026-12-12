@@ -1,11 +1,11 @@
-# Known limitations
+# Quick verification scope and limitations
 
-- Baseline uses sentence segments, not atomic claims. It may count non-factual sentences.
-- Exact matches can miss exceptions elsewhere in a document.
-- Narrow negation rules are not general contradiction detection.
-- Paraphrases, numbers, context and unsupported claims need stronger verification.
-- The unsupported example is a known baseline miss; do not count abstention as correct.
-- The score is a supported-sentence rate in this starter, not a calibrated truth probability.
-- No measured model accuracy or latency yet. No production guarantees.
+- Quick targets short English statements and policies. It preserves case and keeps the original text and offsets. Exact matching recognizes simple declarative statements and supported rule forms. A matching quote can still be misleading when an exception uses unfamiliar wording, an implicit heading, a cross-reference, or distant context.
+- Simple permission rules recognize explicit opposites in the same wording and scope, including a literal trailing `if` condition. Modal comparisons are limited to a small set of common action verbs. Complex conditions, double negation, attribution, and indirect paraphrases may be unresolved. Restriction cues can also flag context that ultimately turns out to be irrelevant.
+- Numeric comparisons cover simple singular amounts and limits, for example `The booking fee is USD 15` or `The weight limit is 15 kg`. Comparisons require the same named property and unit or currency spelling. Quick treats an explicit positive `allowed within` period as an upper bound and flags a longer same-scope claim. For shorter claimed windows, changed starting events, converted units or currencies, ranges, or more complex amounts, expect uncertainty. It does not infer exchange rates or convert measurements.
+- The unsupported rule is deliberately narrow. It covers a standalone positive time-window permission against a reference made entirely of unrelated standalone provisions, or the reverse. Provision wording is limited to simple statements using `receive` or `get`. The full reference must parse into the other rule type. Related vocabulary, unmatched sentence forms, or unresolved restrictions lead to uncertainty. Unsupported describes the supplied reference and this rule scope.
+- Clause splitting covers independently parseable statements separated by `and` or a semicolon. Unresolved compounds stay in the report as single uncertain claims. Some non-factual wording and implied claims may escape the extractor. English sentence segmentation can vary across runtime versions.
+- The report includes representative evidence. The verifier scans all passages within the input limits and uses original source slices. In ambiguous cases it may return contextual quotes to explain why it abstained.
+- Groundedness is the supported share of extracted factual claims. An unresolved compound contributes one item. The score does not estimate evaluator accuracy or the probability that a claim is true. Quick is intended for inspection and review. Its test fixtures establish specific behavior, and production accuracy is unmeasured.
 
-Next: establish a labeled benchmark and improve the core, then compare semantic approaches.
+A useful next improvement is to measure false support and abstention on a larger set of human-reviewed policies. Include genuine model answers and policies with cross-references and exceptions before expanding the rule set.
