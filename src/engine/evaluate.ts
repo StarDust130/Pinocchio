@@ -79,6 +79,25 @@ export function prepareEvaluation(input: EvaluationInput) {
   });
   if (reference.length === 0)
     throw new Error("The reference has no text passages.");
+  if (input.atomic) {
+    const span = { text: input.answer, start: 0, end: input.answer.length };
+    const [parsed] = parsePassage(span);
+    return {
+      sources,
+      reference,
+      claims: [
+        {
+          ...span,
+          ...verify(
+            span.text,
+            parsed?.span.text === span.text ? parsed.fact : null,
+            reference,
+          ),
+          verifiedBy: "rules",
+        },
+      ] satisfies RuleClaimResult[],
+    };
+  }
   const claims: RuleClaimResult[] = [];
   const answer = passages(input.answer);
   // A detached qualifier may apply to text on either side.
@@ -156,13 +175,11 @@ function answerClaims(span: TextSpan): (ReturnType<
     return independent;
   return [
     ...parsePassage(parts[0]),
-    ...parts
-      .slice(1)
-      .map((part) => ({
-        span: part,
-        fact: null,
-        hypothesis: `${prefix} ${part.text}`,
-      })),
+    ...parts.slice(1).map((part) => ({
+      span: part,
+      fact: null,
+      hypothesis: `${prefix} ${part.text}`,
+    })),
   ];
 }
 
