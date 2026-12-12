@@ -8,12 +8,16 @@ let active = false;
 const recent: number[] = [];
 let total = 0;
 
-function localHost() {
+function localPort() {
   if (process.env.NODE_ENV !== "development" || process.env.VERCEL) return;
   const localOptIn = process.env.PINOCCHIO_LOCAL_DEEP;
   if (localOptIn !== "1" && !(localOptIn === "from-env" && process.env.PINOCCHIO_HOSTED_ENABLED === "true")) return;
   const port = process.env.PINOCCHIO_LOCAL_DEEP_PORT ?? "3000";
-  if (/^[1-9]\d{0,4}$/u.test(port) && Number(port) <= 65535) return `127.0.0.1:${port}`;
+  if (/^[1-9]\d{0,4}$/u.test(port) && Number(port) <= 65535) return port;
+}
+
+function isLocalHost(host: string | null, port: string) {
+  return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 }
 
 function response(body: unknown, status = 200, retryAfter?: number) {
@@ -24,9 +28,9 @@ function response(body: unknown, status = 200, retryAfter?: number) {
 }
 
 export function deepStatus(request: Request) {
-  const host = localHost();
-  if (!host) return response({ available: false, state: process.env.NODE_ENV === "development" && !process.env.VERCEL ? "local-disabled" : "disabled" });
-  if (request.headers.get("host") !== host) return response({ available: false, state: "local-address", localUrl: `http://${host}` });
+  const port = localPort();
+  if (!port) return response({ available: false, state: process.env.NODE_ENV === "development" && !process.env.VERCEL ? "local-disabled" : "disabled" });
+  if (!isLocalHost(request.headers.get("host"), port)) return response({ available: false, state: "local-address", localUrl: `http://127.0.0.1:${port}` });
   const available = gatewayConfigured();
   return response({ available, state: available ? "ready" : "configuration" });
 }
@@ -64,10 +68,29 @@ async function readBody(request: Request, signal: AbortSignal): Promise<unknown>
   }
 }
 
+// Provider messages can echo prompts or credentials. Emit only recognized,
+// source-independent message text and known error names.
+function developmentDiagnostic(error: GatewayFailure) {
+  const cause = error.cause;
+  const name = cause instanceof Error ? cause.name : "";
+  const knownName = /^(?:Gateway[A-Za-z]+Error|AI_[A-Za-z]+Error|AbortError|TimeoutError|TypeError|Error)$/u;
+  const schemaMessage = "The specified schema produces a constraint that has too many states for serving.";
+  return {
+    type: knownName.test(name) ? name : "UnknownError",
+    message: cause instanceof Error && cause.message.startsWith(schemaMessage)
+      ? schemaMessage : "Upstream detail withheld because it may include request data.",
+    upstreamStatus: error.status,
+    operation: error.operation,
+    model: error.usage.model,
+    providerRequests: error.usage.providerRequests,
+  };
+}
+
 export async function deepPost(request: Request) {
-  const host = localHost();
-  if (!host) return response({ error: "Deep cloud inference is disabled. Use the restricted local setup to test it." }, 403);
-  if (request.headers.get("origin") !== `http://${host}` || request.headers.get("host") !== host) {
+  const port = localPort();
+  if (!port) return response({ error: "Deep cloud inference is disabled. Use the restricted local setup to test it." }, 403);
+  const host = request.headers.get("host");
+  if (!isLocalHost(host, port) || request.headers.get("origin") !== `http://${host}`) {
     return response({ error: "Deep accepts requests from the local Playground only." }, 403);
   }
   if (!gatewayConfigured()) return response({ error: "Set the server-side Gateway key and allowlisted models." }, 503);
@@ -147,9 +170,10 @@ export async function deepPost(request: Request) {
     if (error instanceof GatewayFailure) {
       const message = error.status === 429 ? "Gateway rate limit reached. Try again later."
         : error.status === 402 ? "The Gateway spending limit or credit balance blocked this request."
-        : error.status === 401 || error.status === 403 ? "Gateway denied the request. Check the project’s key and model access."
+        : error.status === 401 ? "Vercel AI Gateway rejected the API key (401). Check the key in .env.local and restart the server."
+        : error.status === 403 ? `Vercel AI Gateway refused access to ${error.usage.model} (403). Check your Gateway team’s model access and available credits.`
         : "Gateway could not complete the request. Try again later.";
-      return response({ error: message, usage: error.usage, gatewayStatus: error.status }, error.status === 429 ? 429 : 502, error.status === 429 ? 30 : undefined);
+      return response({ error: message, usage: error.usage, gatewayStatus: error.status, ...(process.env.NODE_ENV === "development" ? { diagnostic: developmentDiagnostic(error) } : {}) }, error.status === 429 ? 429 : 502, error.status === 429 ? 30 : undefined);
     }
     return response({ error: "Deep could not validate the evaluation. Try a shorter answer." }, 422);
   } finally {
