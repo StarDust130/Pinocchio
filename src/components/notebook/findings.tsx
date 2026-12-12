@@ -53,6 +53,8 @@ export function reviewClaims(event: React.MouseEvent<HTMLAnchorElement>) {
   if (!target || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
   if (location.hash !== "#evidence-inspector") history.pushState(history.state, "", "#evidence-inspector");
+  const firstClaim = target.querySelector<HTMLButtonElement>(".claim-toggle");
+  if (firstClaim?.getAttribute("aria-expanded") !== "true") firstClaim?.click();
   target.focus({ preventScroll: true });
   target.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
 }
@@ -72,19 +74,23 @@ function DeepSummary({
     ...counts,
     uncertain: counts.uncertain - technicalCount,
   };
+  const supportedByEvidence = decision === "review" && coverage === "retrieved" &&
+    result.validation.complete && claims.length > 0 &&
+    claims.every(({ verdict, unresolved, evidence }) => verdict === "supported" && !unresolved && evidence.length > 0);
+  const displayDecision = supportedByEvidence ? "supported" : decision;
   const decisionLabel = {
     review: "Review required",
     accept: "Accept",
     reject: "Reject",
-  }[decision];
-  const reason = result.decisionExplanation ?? claims.find(({ verdict }) =>
-    verdict === (decision === "accept" ? "supported" : decision === "reject" ? "contradicted" : "uncertain"))?.reason ??
-    result.warnings[0];
+    supported: "Supported by evidence",
+  }[displayDecision];
+  const reason = result.decisionExplanation ?? result.warnings[0];
+  const partialPdf = coverage === "retrieved" && result.retrieval.strategy === "full";
   return (
     <section
       id="result-summary"
       className="result-summary deep-summary"
-      data-decision={decision}
+      data-decision={displayDecision}
       aria-label="Evaluation summary"
     >
       <div className="deep-summary-top">
@@ -117,8 +123,8 @@ function DeepSummary({
             )}
           </ul>
         </div>
-        <div className="deep-decision" data-decision={decision}>
-          <p className="deep-result-label">Decision</p>
+        <div className="deep-decision">
+          <p className="deep-result-label">{supportedByEvidence ? "Claim judgment" : "Decision"}</p>
           <h3>{decisionLabel}</h3>
           {reason && <p>{reason}</p>}
         </div>
@@ -130,8 +136,11 @@ function DeepSummary({
             {groundedness === null ? "N/A" : formatPercent(groundedness)}
           </span>
           <span>
-            {coverage === "full" ? "Full reference" : result.retrieval.strategy === "full" ? "Partial PDF extraction" : "Selected passages"}
+            {coverage === "full" ? "Full reference" : partialPdf ? "Partial PDF extraction" : "Selected passages"}
           </span>
+          {coverage === "retrieved" && (
+            <span>{partialPdf ? "Check the original PDF for missing content." : "Other sections may contain exceptions."}</span>
+          )}
           {result.retrieval.strategy === "lexical" && <span>Keyword search only</span>}
           <span>{(duration / 1000).toFixed(2)} s</span>
         </p>
