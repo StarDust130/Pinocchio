@@ -1554,6 +1554,174 @@ summary {
 .inline-evidence span {
   font-size: 11px;
 }
+.deep-reference-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 8px;
+  margin-top: 8px;
+  padding-inline: 9px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  background: var(--field);
+  font-size: 12px;
+}
+.deep-activity {
+  min-height: 42px;
+  padding-block: 3px;
+  border-inline-start: 2px solid var(--match);
+}
+.deep-activity [role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.deep-activity [role="status"] svg {
+  flex: 0 0 auto;
+  color: var(--match);
+  animation: notes-in .18s ease-out;
+}
+.deep-summary {
+  margin-top: 14px;
+  padding: 0;
+  border-block-start: 2px solid var(--match);
+}
+.deep-summary-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+}
+.deep-summary-main, .deep-decision {
+  padding: clamp(15px, 2.2vw, 25px);
+}
+.deep-result-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 600;
+}
+.deep-result-label svg { color: var(--match); }
+.deep-summary h2 {
+  font-family: var(--type-serif), Georgia, serif;
+  font-size: clamp(27px, 3vw, 37px);
+  line-height: 1.05;
+  letter-spacing: -.025em;
+}
+.deep-breakdown { margin-top: 13px; }
+.deep-verdict-dot {
+  display: inline-block;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--segment, var(--match));
+}
+.deep-decision {
+  border-inline-start: 1px solid var(--rule);
+  background: var(--field);
+}
+.deep-decision h3 { margin-bottom: 5px; font-size: 17px; font-weight: 650; }
+.deep-decision[data-decision="accept"] h3 { color: var(--match); }
+.deep-decision p:last-child {
+  max-width: 43ch;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.deep-summary-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 15px;
+  padding: 7px clamp(15px, 2.2vw, 25px);
+  border-top: 1px solid var(--rule);
+}
+.deep-summary-footer .summary-meta { margin: 0; }
+.deep-summary-footer .summary-meta span + span::before {
+  content: "·";
+  margin-inline-end: 8px;
+}
+.deep-findings .claim-title { background: none; text-decoration: none; }
+.deep-findings .claim-toggle[aria-expanded="true"] { background: var(--paper); }
+.deep-findings .claim-detail { padding-top: 10px; }
+.deep-citations {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  margin-block: 10px;
+}
+.deep-evidence {
+  min-width: 0;
+  margin: 0;
+  padding: 11px 12px 6px;
+  border: 1px solid var(--rule);
+  border-inline-start: 2px solid var(--segment);
+  border-radius: 6px;
+  background: var(--paper);
+}
+.deep-evidence figcaption, .deep-evidence-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.deep-evidence figcaption {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.deep-evidence figcaption svg { flex-shrink: 0; }
+.deep-evidence blockquote {
+  margin-top: 8px;
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.deep-evidence-actions { justify-content: space-between; margin-top: 5px; }
+.deep-evidence-context {
+  padding-block: 8px 4px;
+  border-top: 1px solid var(--rule);
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.deep-evidence-context summary { cursor: pointer; }
+.deep-evidence-context blockquote {
+  max-height: 12rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  font-size: 13px;
+}
+.deep-run-meter { margin-block: 9px; }
+.deep-run-meter li span, .deep-run-meter li small { display: block; }
+.deep-run-meter li small { font-size: 11px; overflow-wrap: anywhere; }
+.deep-document-viewer .source-document-text mark {
+  background: var(--match-wash);
+  color: var(--foreground);
+  text-decoration: underline;
+  text-decoration-color: var(--match);
+  text-underline-offset: 2px;
+}
+.deep-document-viewer .viewer-evidence {
+  padding: 5px 10px;
+  background: var(--field);
+  border-radius: 3px;
+}
+@media (max-width: 680px) {
+  .deep-summary-top { grid-template-columns: minmax(0, 1fr); }
+  .deep-decision { border-inline-start: 0; border-top: 1px solid var(--rule); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .deep-summary, .deep-activity [role="status"] svg, .deep-findings .claim-toggle > svg { animation: none; transition: none; }
+}
 .document-viewer {
   position: fixed;
   inset-block-start: 50%;
@@ -1760,7 +1928,23 @@ summary {
   position: relative;
   overflow-anchor: none;
 }
+#evidence-inspector { scroll-margin-top: 5rem; }
+.example-difficulty[data-difficulty] {
+  border-radius: 999px;
+  padding: 1px 7px;
+  color: var(--difficulty, inherit);
+  background: color-mix(in srgb, var(--difficulty, currentColor) 12%, transparent);
+}
+.example-difficulty[data-difficulty="easy"] { --difficulty: #66884f; }
+.example-difficulty[data-difficulty="medium"] { --difficulty: #9a731f; }
+.example-difficulty[data-difficulty="hard"] { --difficulty: #ae602f; }
+.example-difficulty[data-difficulty="expert"] { --difficulty: #aa5156; }
+[data-theme="dark"] .example-difficulty[data-difficulty="easy"] { --difficulty: #a9c496; }
+[data-theme="dark"] .example-difficulty[data-difficulty="medium"] { --difficulty: #dec275; }
+[data-theme="dark"] .example-difficulty[data-difficulty="hard"] { --difficulty: #e7a772; }
+[data-theme="dark"] .example-difficulty[data-difficulty="expert"] { --difficulty: #e89b9c; }
 .pdf-page-slot {
+  position: relative;
   display: grid;
   place-items: center;
   box-sizing: border-box;
@@ -1768,6 +1952,13 @@ summary {
   background: #fff;
   box-shadow: 0 2px 8px #17181630;
 }
+.notebook-pdf-text { pointer-events: none; --pdf-mark: #eed77366; }
+.notebook-pdf-text[data-verdict="supported"] { --pdf-mark: #81b87975; }
+.notebook-pdf-text[data-verdict="contradicted"] { --pdf-mark: #e27b7175; }
+.notebook-pdf-text[data-verdict="unsupported"] { --pdf-mark: #e4ad5175; }
+.notebook-pdf-text ::highlight(notebook-pdf-evidence) { background-color: var(--pdf-mark); }
+.evidence-navigation { justify-content: center; gap: 6px; font-size: .8rem; }
+.deep-elapsed { margin-inline-start: auto; font-variant-numeric: tabular-nums; font-size: .8rem; color: var(--ink-soft); }
 .pdf-page-slot:last-child {
   margin-bottom: 0;
 }
