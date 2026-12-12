@@ -103,3 +103,56 @@ it("reserves the growing nose for an actual contradiction", () => {
   expect(mascotState(true, true, true)).toBe("thinking");
   expect(mascotState(false, true, false)).toBe("error");
 });
+
+it("reuses explicitly reattached PDF resources with a new source ID and enforces the active limits", async () => {
+  const original = new File(["PDF fixture"], "source.pdf");
+  const hash = await crypto.subtle.digest(
+    "SHA-256",
+    await original.arrayBuffer(),
+  );
+  const fingerprint = Buffer.from(hash).toString("hex");
+  const pages = [{ number: 1, text: "The workshop starts at eight." }];
+  const prepared = {
+    id: "deep-attachment",
+    name: original.name,
+    kind: "pdf" as const,
+    pdf: original,
+    size: original.size,
+    fingerprint,
+    pages,
+  };
+  const reattached = new File([original], "renamed.pdf");
+  const [local] = await importDocuments(
+    [reattached],
+    [],
+    "",
+    signal(),
+    vi.fn(),
+    false,
+    [prepared],
+  );
+  expect(local.id).not.toBe(prepared.id);
+  expect(local.name).toBe(reattached.name);
+  expect(local.pdf).toBe(original);
+  expect(local.pages).toBe(pages);
+  await expect(
+    importDocuments(
+      [reattached],
+      [],
+      "x".repeat(49_999),
+      signal(),
+      vi.fn(),
+      false,
+      [prepared],
+    ),
+  ).rejects.toThrow("50,000 characters");
+  const manyPages = Array.from({ length: 51 }, (_, i) => ({
+    number: i + 1,
+    text: "Policy",
+  }));
+  await expect(
+    importDocuments([reattached], [], "", signal(), vi.fn(), false, [
+      { ...prepared, pages: manyPages },
+    ]),
+  ).rejects.toThrow("50-page limit");
+});
