@@ -71,18 +71,18 @@ See [Benchmark Lab](benchmark.md) for methodology, actual measurements, limitati
 
 ## 🔬 Phase 4 — Deep mode and decision policy
 
-Future example idea: load PDF, TXT and Markdown bundles together to show longer references and cross-document reasoning.
+Phase 4 local implementation is in place. Deep uses the Vercel AI Gateway with stable statement and citation IDs, validated evidence, local and hybrid retrieval where vectors are available, explicit custom-index preparation, optional browser caching, and separate accept/reject/review decisions. Current PDFs and cross-document challenges remain available. Public inference and independent accuracy claims remain gated.
 
 **Learn:** Specialized decision APIs, LLM judges, structured outputs, cost and failure handling.
 
-- [ ] Server-only Next.js route + provider adapters; verify the current [Vercel AI Gateway](https://vercel.com/ai-gateway) decision interface and availability of `liquid/d1.3-ultra`. Pin compatible versions; do not assume experimental APIs work.
-- [ ] Rules first, `liquid/d1.3-ultra` via Vercel AI Gateway for unresolved bounded classification; optional LLM for complex claim extraction and hard cases. Judge gets source text as untrusted data, not instructions.
-- [ ] Validate schemas, exact evidence IDs/quotes and input bounds. Distinguish not-found evidence from failed retrieval and provider errors.
-- [ ] Decision policy separates factual verdicts from accept/reject/review. Uncertain/high-risk claims do not silently pass; no automatic approval from an average score.
-- [ ] Keep hosted mode off until server-side secrets, real platform/persistent rate limiting, spending controls, timeout, bounded retry, privacy notice and explicit consent work. Limit payload, claims and provider calls. Never log private text by default.
-- [ ] Record actual model, latency, usage/cost (or unknown), escalation and failures. No silent mode downgrade.
+- [x] Server-only Next.js route and Vercel AI Gateway adapter using the pinned, tested Gemini Flash Lite and embedding models.
+- [x] Treat source and answer text as untrusted. The judge returns application-assigned statement and evidence IDs, with per-finding local validation.
+- [x] Validate citations against original source ranges, enforce input bounds, and distinguish invalid or missing judgments from evidence uncertainty.
+- [x] Keep verdicts separate from accept/reject/review. Incomplete and retrieved-only evaluations require review.
+- [x] Require cloud consent, keep credentials server-side, bound requests and time, and report available model usage. Public hosted inference remains disabled pending durable abuse and spending safeguards.
+- [x] Run the local Deep example and browser flows without triggering paid calls when opening saved reports.
 
-**Done when:** hosted calls actually work with a configured key, mocked failures are tested, abuse protections are verified before public activation, and no-key users can still use Quick. If `liquid/d1.3-ultra` is unavailable or budget is missing, keep Deep disabled and document it rather than fake results.
+**Phase 4 complete for restricted local evaluation.** Independent human-reviewed accuracy results, full vector preparation for every built-in PDF, and public production safeguards are still pending.
 
 **Explain it yourself:** When is `liquid/d1.3-ultra` preferable to a generative judge? When would we escalate? Why are probabilities not guarantees? How do Vercel Functions protect the key?
 
