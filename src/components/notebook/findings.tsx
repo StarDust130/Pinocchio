@@ -371,8 +371,8 @@ export function Findings({
                           )}
                         </div>
                       </div>
-                      <details className="technical">
-                        <summary>Technical details</summary>
+                      <details className="technical technical-panel">
+                        <summary><span aria-hidden="true">🧪</span> Technical details <span className="disclosure-hint">Model and evidence scores</span></summary>
                         <p>
                           {claim.verifiedBy === "rules" && (
                             <>
@@ -445,8 +445,8 @@ export function Findings({
           {modeName} found no factual claims to inspect in this answer.
         </p>
       )}
-      <details className="technical">
-        <summary>{modeName} notes and limitations</summary>
+      <details className="technical technical-panel notes-panel">
+        <summary><span aria-hidden="true">📖</span> {modeName} notes and limitations <span className="disclosure-hint">What to keep in mind</span></summary>
         {result.mode === "semantic" && (
           <p>
             <code>{result.model.id}</code> · {result.model.dtype.toUpperCase()}{" "}
