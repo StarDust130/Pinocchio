@@ -39,7 +39,11 @@ function response(body: unknown, status = 200, retryAfter?: number) {
 
 export function deepStatus(request: Request) {
   const port = localPort();
-  if (!port) return response({ available: false, state: process.env.NODE_ENV === "development" && !process.env.VERCEL ? "local-disabled" : "disabled" });
+  if (!port) {
+    const hosted = process.env.NODE_ENV === "production" && process.env.PINOCCHIO_HOSTED_ENABLED === "true";
+    const available = hosted && gatewayConfigured();
+    return response({ available, hosted, state: hosted ? (available ? "ready" : "configuration") : process.env.NODE_ENV === "development" && !process.env.VERCEL ? "local-disabled" : "disabled", embeddingsAvailable: hosted && cloudflareConfigured() });
+  }
   if (!isLocalHost(request.headers.get("host"), port)) return response({ available: false, state: "local-address", localUrl: `http://127.0.0.1:${port}` });
   const available = gatewayConfigured();
   let quota;
@@ -105,11 +109,11 @@ function developmentDiagnostic(error: GatewayFailure) {
 function providerLimit(provider: keyof typeof budgets) {
   const { total, cap, recent, perMinute } = budgets[provider];
   const name = provider === "gateway" ? "Gateway" : "Cloudflare";
-  if (total >= cap) return { error: `The local Deep spending guard reached its ${name} request limit. Check provider usage before restarting.` };
+  if (total >= cap) return { error: `Deep’s per-process spending guard reached its ${name} request limit. Check provider usage before restarting.` };
   const now = Date.now();
   while (recent.length && now - recent[0] >= 60_000) recent.shift();
   if (recent.length >= perMinute) return {
-    error: `Deep reached its local ${name} request limit. Wait and retry.`,
+    error: `Deep reached its per-process ${name} request limit. Wait and retry.`,
     retryAfter: Math.ceil((60_000 - (now - recent[0])) / 1000),
   };
 }
@@ -155,11 +159,20 @@ function denied(error:unknown, usage?:unknown) {
 
 export async function deepPost(request: Request) {
   const port = localPort();
-  if (!port) return response({ error: "Deep cloud inference is disabled. Use the restricted local setup to test it." }, 403);
+  const hosted = !port && process.env.NODE_ENV === "production" && process.env.PINOCCHIO_HOSTED_ENABLED === "true";
+  if (!port && !hosted) return response({ error: "Deep cloud inference is disabled." }, 403);
   const host = request.headers.get("host");
-  if (!isLocalHost(host, port) || request.headers.get("origin") !== `http://${host}`) {
-    return response({ error: "Deep accepts requests from the local Playground only." }, 403);
+  const forwardedProtocol = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const protocol = forwardedProtocol === "http" || forwardedProtocol === "https"
+    ? forwardedProtocol
+    : new URL(request.url).protocol.replace(":", "");
+  const publicHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || host;
+  const expectedOrigin = port ? `http://${host}` : publicHost ? `${protocol}://${publicHost}` : new URL(request.url).origin;
+  if ((port && !isLocalHost(host, port)) || request.headers.get("origin") !== expectedOrigin) {
+    return response({ error: "Deep accepts same-origin requests only." }, 403);
   }
+  if (hosted && (request.method !== "POST" || request.headers.has("x-benchmark-run") || request.headers.has("x-benchmark-operation")))
+    return response({ error: "Live Deep benchmarks are available only in local development." }, 403);
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return response({ error: "Send JSON." }, 415);
   if (Number(request.headers.get("content-length")) > DEEP_LIMITS.bodyBytes)
     return response({ error: "Request exceeds the size limit." }, 413);
