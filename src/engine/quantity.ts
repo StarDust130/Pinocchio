@@ -54,7 +54,33 @@ export function quantity(amount: string, unit: string): Quantity {
   return { value: value * factor, unit: base };
 }
 
+const small =
+  "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(
+    " ",
+  );
+const tens = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
+
+export function numberWord(word: string) {
+  const n = small.indexOf(word);
+  if (n >= 0) return String(n);
+  const [ten, one, extra] = word.split(/[ -]/u);
+  const base = tens.indexOf(ten);
+  const digit = one ? small.indexOf(one) : 0;
+  if (base >= 0 && extra === undefined && digit >= 0 && digit < 10)
+    return String((base + 2) * 10 + digit);
+}
+
+export function elapsed(quantity: Quantity): Quantity {
+  return quantity.unit === "day"
+    ? { unit: "minute", value: quantity.value * 1440n }
+    : quantity;
+}
+
 export function parseQuantity(text: string): Quantity | null {
+  text = text.replace(
+    /^([a-z]+(?:[ -][a-z]+)?) (?=(?:minutes?|hours?|days?|weeks?)$)/u,
+    (prefix, word: string) => (numberWord(word) ?? prefix.trim()) + " ",
+  );
   const prefixed = currencyPrefix.exec(text);
   if (prefixed) return quantity(prefixed[2], prefixed[1].toUpperCase());
   const suffixed = currencySuffix.exec(text);
