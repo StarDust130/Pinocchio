@@ -284,7 +284,7 @@ pinocchio/
 │   ├── deep/                # Adaptive retrieval, judgment, indexing and cache
 │   ├── benchmark/           # Dataset, runner, reports, scoring and review
 │   ├── lib/                 # PDF import and browser model workers
-│   └── server/              # Provider adapters and local benchmark quotas
+│   └── server/              # Provider adapters and local benchmark enrollment
 ├── cli/                     # Keyless evaluator and benchmark CLI
 ├── datasets/                # Fixtures, frozen labels and v2 review draft
 ├── public/                  # Mascots, PDF examples, indexes and saved reports

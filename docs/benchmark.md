@@ -70,9 +70,9 @@ The [saved baseline](../public/benchmark-wooden-notebook-v1.json) records the SH
 
 ### Opt-in Deep runs
 
-Start the local server with `npm run dev:deep`. Only development loopback requests with matching Host and Origin are eligible. The browser checks availability and the remaining quota before showing consent. A separate PUT reserves a run identity on the server. POST requests still pass the original Deep route validations. The server verifies the selected fixtures and track and meters every attempt, including retries. Credentials remain on the server. The production route rejects benchmark enrollment and benchmark headers, so live Deep runs remain local-only.
+Start the local server with `npm run dev:deep`. Only development loopback requests with matching Host and Origin are eligible. The browser checks availability before showing consent. A separate PUT enrolls a run identity on the server. POST requests pass the original Deep route validations. The server verifies the selected fixtures and track and meters every attempt, including retries. Credentials remain on the server. The production route rejects benchmark enrollment and benchmark headers.
 
-The ignored `.pinocchio/benchmark.json` ledger allows three full starts and six samples of up to three cases per UTC day, shared across tracks. A start is counted at enrollment. A matching resume before midnight UTC reuses the same slot. The shared daily ceiling is 48 Gateway and 112 Cloudflare attempts. The per-process caps still apply, with minute limits of 16 and 32 respectively. A restart does not reset the ledger. The server locks each ledger transaction and fails closed on unreadable state. This is a local guard for a trusted developer with access to the machine.
+Local development has unlimited starts and no shared daily or per-process provider counters. The ignored `.pinocchio/benchmark.json` ledger keeps authorized run settings, charges against each run's reserve, and retry deadlines across server restarts. A matching resume reuses its run identity across UTC midnight. The server locks each ledger transaction and fails closed on unreadable state.
 
 The reserve charges two planning cents per Gateway attempt and one per Cloudflare attempt. This is a hard limit on estimated units, not a provider invoice guarantee. A smaller reserve can stop a run before completion. Check unknown usage, failed attempts and the actual provider dashboards before spending more. Concurrency defaults to two checks. Backend retries use capped exponential backoff with jitter. A prolonged throttle pauses scheduling. Wait until the indicated time before resuming with reduced concurrency. Each invocation has a 15-minute deadline. Up to five explicit resumes are supported.
 
@@ -128,7 +128,7 @@ Use the full-run command above with `--gateway 32 --cloudflare 0 --max-usd 0.64 
 
 ## V1 reliability diagnostic
 
-The [default r3 report](../public/benchmark-held-out-all-r3.json) reruns all three engines on the same 18 scenarios and 72 labels as r2. This is a diagnostic comparison on inspected, provisional cases. Both historical reports remain available.
+The [r3 report](../public/benchmark-held-out-all-r3.json) reruns all three engines on the same 18 scenarios and 72 labels as r2. This is a diagnostic comparison on inspected, provisional cases. Both historical reports remain available.
 
 | Metric | Deep r2 | Deep r3 |
 | --- | ---: | ---: |
@@ -153,4 +153,22 @@ Two synthetic references separate from the v1 diagnostic cases were checked loca
 | 75-page ceramics vault PDF, initial check | Hybrid judged the old rule supported. The selected-passage decision was Review. | 1 · $0.0005304 |
 | Same PDF with explicit revision validation | Page 75 reached the judge. The model still omitted it, and validation returned an incomplete Review. The one-judgment probe capped repair. | 1 · $0.0005399 |
 
-Each long-document check used four Cloudflare preparation requests and one query request. The last preparation took 10.75 s and the warm check took 3.91 s. Each recorded roughly 2.84 Neurons across preparation and lookup, with dollar charges unavailable. A separate local rerun matched 8/72 verdicts for Quick and 26/72 for Semantic. The full benchmark ledger had three Gateway attempts left, below the 18 successful initial judgments required for one three-engine rerun. V1.3 remains the default until a comparable new report exists.
+Each long-document check used four Cloudflare preparation requests and one query request. The last preparation took 10.75 s and the warm check took 3.91 s. Each recorded roughly 2.84 Neurons across preparation and lookup, with dollar charges unavailable. A separate local rerun matched 8/72 verdicts for Quick and 26/72 for Semantic.
+
+### ✨ v1.4 · Refined (All)
+
+The [default report](../public/benchmark-held-out-all-r4.json) measures all three engines on the same 18 v1 diagnostic scenarios and 72 end-to-end gold claims. The published run retains failed status for two Deep citation-validation errors. All cases were attempted and no claims were left unrun.
+
+| Engine | Correct verdicts, v1.3 → v1.4 | False approvals | Strict evidence matches | Warm p50 / p95, v1.4 |
+| --- | ---: | ---: | ---: | ---: |
+| Quick | 8/72 → 8/72 | 0 → 0 | 4/53 → 4/53 | 0.58 / 10.06 ms |
+| Semantic | 26/72 → 26/72 | 0 → 0 | 18/53 → 18/53 | 228 / 430 ms |
+| Deep | 66/72 → 65/72 | 1 → 0 | 41/53 → 38/53 | 1.44 / 3.08 s |
+
+Deep's v1.3 p50/p95 was 1.36/5.26 s. Known Gateway charges went from $0.0032974 for 21 attempts to $0.0036217 for 25 attempts. Two throttled attempts have unknown charges. The run resumed twice after provider cooldowns. No Cloudflare calls were needed for these references.
+
+The remaining misses include two collection claims where conflict validation withheld a decision, an invoice deadline with competing scopes, a ferry claim that should have remained uncertain, two invalid pet citations, and an unresolved replica conflict incorrectly labeled contradicted. The unchanged diagnostic labels informed earlier development. These measurements do not establish unseen accuracy.
+
+A separate 44-page synthetic observatory reference exercised real hybrid search. Deep correctly rejected a winter claim citing the amendment on page 44. Four Cloudflare indexing requests and one query used about 3.29 Neurons in total. The successful Gateway judgment cost $0.0004183.
+
+A full-context probe checked a glass-negative transfer procedure and a two-day release paraphrased as 48 hours. After the Gateway cooldown, Deep supported both claims and returned Accept. The successful judgment took 1.45 s at the Gateway and cost $0.0001323.

@@ -45,7 +45,7 @@ The Deep route accepts loopback development sessions and, when `PINOCCHIO_HOSTED
 
 ## Benchmark follow-up
 
-The lab separates static published JSON from the latest browser session. Version 2 reports keep strict v1 scoring, include a checkpoint digest and record the execution policy. The shared CLI and browser runner check compatibility before resuming. Separate workers share prepared indexes, while the local route checks enrollment and reserves provider attempts under a lock. A local ledger in the ignored .pinocchio directory survives server restarts. Local quota checks rely on a trusted development machine. Live Deep benchmark enrollment remains loopback-only in production.
+The lab separates static published JSON from the latest browser session. Version 2 reports keep strict v1 scoring, include a checkpoint digest and record the execution policy. The shared CLI and browser runner check compatibility before resuming. Separate workers share prepared indexes. The development route verifies enrollment and records per-run spending reserves and provider cooldowns under a lock in the ignored .pinocchio directory. Run enrollment survives server restarts and UTC midnight. Live Deep benchmark enrollment is available only on development loopback.
 
 See the [measurement guide](benchmark.md) and [draft review workflow](benchmark-review.md). The v2 draft has no human approval or published measurements.
 
