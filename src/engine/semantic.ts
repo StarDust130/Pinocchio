@@ -108,7 +108,7 @@ function addsUnlistedItem(claim: string, premise: string) {
     !a ||
     !b ||
     a[1].toLowerCase() !== b[1].toLowerCase() ||
-    !/\band\b/iu.test(b[2]) ||
+    /\b(?:only|exclusively|solely|no other)\b/iu.test(b[2]) ||
     /\band\b/iu.test(a[2]) ||
     restriction.test(premise) ||
     negation.test(premise) ||
@@ -229,6 +229,15 @@ export async function evaluateSemantic(
       (a.page !== undefined &&
         b.page !== undefined &&
         Math.abs(a.page - b.page) === 1));
+  const frequencies = new Map<string, number>();
+  for (const passage of ordered)
+    for (const term of passage.anchors)
+      frequencies.set(term, (frequencies.get(term) ?? 0) + 1);
+  const eligible = (claim: RuleClaimResult) =>
+    ["insufficient-evidence", "absent-topic", "scope-unresolved"].includes(
+      claim.ruleId,
+    );
+  let pending = claims.filter(eligible).length;
   let remaining = maxPairs;
   const results: ClaimResult[] = [];
   onProgress?.(0, claims.length);
@@ -238,12 +247,12 @@ export async function evaluateSemantic(
   }
 
   async function reconsider(claim: RuleClaimResult): Promise<ClaimResult> {
-    if (
-      claim.ruleId !== "insufficient-evidence" &&
-      claim.ruleId !== "absent-topic" &&
-      claim.ruleId !== "scope-unresolved"
-    )
-      return claim;
+    if (!eligible(claim)) return claim;
+    const claimBudget = Math.min(
+      maxCandidates,
+      Math.max(1, Math.floor(remaining / pending)),
+    );
+    pending--;
     const uncertain = (
       reason: string,
       evidence = claim.evidence,
@@ -310,6 +319,14 @@ export async function evaluateSemantic(
       .filter((passage) => !differentLocation(claim.text, passage.body))
       .map((passage) => ({
         passage,
+        weight: passage.anchors.reduce(
+          (sum, term) =>
+            sum +
+            (claimTerms.includes(term)
+              ? Math.log1p(ordered.length / frequencies.get(term)!)
+              : 0),
+          0,
+        ),
         overlap: passage.anchors.filter((term) => claimTerms.includes(term))
           .length,
         detail: passage.anchors.filter(
@@ -317,10 +334,13 @@ export async function evaluateSemantic(
         ).length,
       }))
       .sort(
-        (a, b) => b.overlap - a.overlap || a.passage.index - b.passage.index,
+        (a, b) =>
+          b.weight - a.weight ||
+          b.overlap - a.overlap ||
+          a.passage.index - b.passage.index,
       );
     const related = ranked.filter(({ overlap }) => overlap > 0);
-    const best = related[0]?.overlap ?? 0;
+    const best = related.reduce((n, item) => Math.max(n, item.overlap), 0);
     const candidates = ranked.length <= maxCandidates ? ranked : related;
     const relevantSources = new Set(
       candidates.map(({ passage }) => passage.evidence.sourceId),
@@ -339,15 +359,12 @@ export async function evaluateSemantic(
             detachedRequirement.test(passage.body) &&
             !restriction.test(passage.body))),
     );
-    // A heading in the answer cannot safely be attached to a single claim.
-    const distinct = [
-      ...new Map(
-        candidates.map((item) => [item.passage.evidence.quote, item]),
-      ).values(),
-    ];
-    if (!distinct.length)
+
+    if (!candidates.length)
       return uncertain("Lexical retrieval found no passage to check.");
     if (
+      ranked.length === ordered.length &&
+      ranked.length <= maxCandidates &&
       !detached.length &&
       !unresolvedAnswer &&
       best >= 2 &&
@@ -368,18 +385,17 @@ export async function evaluateSemantic(
         ruleId: "event-not-confirmed",
         reason:
           "The source gives a schedule and does not confirm that the event took place.",
-        evidence: distinct.slice(0, 1).map(({ passage }) => passage.evidence),
+        evidence: candidates.slice(0, 1).map(({ passage }) => passage.evidence),
       };
     }
-    const claimsLeft = Math.max(1, claims.length - results.length);
-    const claimBudget = Math.min(8, Math.max(2, Math.floor(remaining / claimsLeft)));
-    const counter = distinct.find(({ passage }) =>
-      /\b(?:unless|except|only|not|never|cannot|must|required|at least|at most)\b/iu.test(passage.body),
+    const counter = candidates.find(({ passage }) =>
+      /\b(?:unless|except|only|not|never|cannot|must|required|at least|at most|supersedes|revised|effective|excludes?)\b/iu.test(
+        passage.body,
+      ),
     );
-    const selected = [
-      ...distinct.slice(0, Math.min(maxCandidates - (counter ? 1 : 0), claimBudget)),
-      ...(counter && !distinct.slice(0, claimBudget).includes(counter) ? [counter] : []),
-    ].slice(0, Math.min(maxCandidates, remaining));
+    const selected = candidates.slice(0, claimBudget);
+    if (counter && claimBudget > 1 && !selected.includes(counter))
+      selected[claimBudget - 1] = counter;
     if (!selected.length) {
       return uncertain(
         "Checking the relevant passages would exceed the local model’s work limit.",
@@ -401,6 +417,8 @@ export async function evaluateSemantic(
       hypothesis.toLowerCase().match(limitedGroup) ?? [],
     );
     let oversized = false;
+    // Reuse only identical contextualized model inputs, retaining each source in assessments.
+    const scored = new Map<string, NliScores | null>();
     for (const { passage: candidate, overlap } of selected) {
       const { evidence } = candidate;
       // Keep competing factual statements as separate premises; their scores must not mask one another.
@@ -431,11 +449,12 @@ export async function evaluateSemantic(
           );
         }
       }
-      remaining--;
-      const scores = await score(
-        context.map(({ quote }) => quote).join("\n"),
-        hypothesis,
-      );
+      const input = context.map(({ quote }) => quote).join("\n");
+      if (!scored.has(input)) {
+        remaining--;
+        scored.set(input, await score(input, hypothesis));
+      }
+      const scores = scored.get(input);
       if (!scores) {
         oversized = true;
         continue;
@@ -461,7 +480,29 @@ export async function evaluateSemantic(
       const additionalQualifier = scopeTerms(hypothesis).some(
         (term) => !words.has(term),
       );
+      const dependent = /^(?:she|he|it|they)\b/iu.test(candidate.body);
+      const antecedent = context.find(
+        (item) =>
+          item !== evidence &&
+          item.sourceId === evidence.sourceId &&
+          (item.page === evidence.page
+            ? item.end <= evidence.start
+            : (item.page ?? 0) + 1 === evidence.page),
+      );
+      const names = antecedent?.quote.match(/\b\p{Lu}\p{Ll}+\b/gu) ?? [];
+      const unclear =
+        dependent &&
+        (!antecedent ||
+          names.length !== 1 ||
+          !hypothesis.includes(names[0]) ||
+          /\b(?:and|or)\b/iu.test(antecedent.quote));
       const block =
+        unclear ||
+        /^(?:she|he|it|they)\b/iu.test(hypothesis) ||
+        (/\b(?:must|shall|required)\b/iu.test(hypothesis) &&
+          /\b(?:may|can|optional)\b/iu.test(premise)) ||
+        (/\b(?:all|every|each)\b/iu.test(hypothesis) &&
+          /\b(?:some|several)\b/iu.test(premise)) ||
         unresolvedAnswer ||
         detached.length ||
         candidate.incomplete ||
@@ -496,15 +537,20 @@ export async function evaluateSemantic(
       return uncertain(
         "The complete passage and claim did not fit the model’s token limit.",
       );
-    const support = assessments.find(
-      ({ scores, different, missing, block, evidence }) =>
-        !different &&
-        !missing &&
-        !block &&
-        scores.entailment >= decisive &&
-        negation.test(hypothesis) ===
-          negation.test(evidence.map(({ quote }) => quote).join(" ")),
-    );
+    // Prefer the strongest usable inference. For identical inputs retain the
+    // historical last-citation tie break while keeping all assessments.
+    const support = assessments
+      .filter(
+        ({ scores, different, missing, block, evidence }) =>
+          !different &&
+          !missing &&
+          !block &&
+          scores.entailment >= decisive &&
+          negation.test(hypothesis) ===
+            negation.test(evidence.map(({ quote }) => quote).join(" ")),
+      )
+      .sort((a, b) => a.scores.entailment - b.scores.entailment)
+      .at(-1);
     const conflict = assessments.find(
       ({ scores, aligned, different, missing, block, evidence }) =>
         aligned &&
@@ -525,7 +571,17 @@ export async function evaluateSemantic(
           evidence.every(({ quote }) => !negation.test(quote))
         ),
     );
-    const incomplete = oversized || selected.length < distinct.length;
+    const incomplete =
+      oversized ||
+      candidates.some(
+        (item) =>
+          !selected.includes(item) &&
+          (item === counter ||
+            item.passage.context ||
+            item.overlap >= Math.max(1, best - 1) ||
+            (claimSubject && item.passage.subject === claimSubject) ||
+            ranked.length <= maxCandidates),
+      );
     const scoped = assessments.find(
       ({ block, aligned, different, scores }) =>
         block &&
@@ -537,8 +593,7 @@ export async function evaluateSemantic(
       !incomplete &&
       !unresolvedAnswer &&
       !detached.length &&
-      new Set(ordered.map(({ evidence }) => evidence.quote)).size ===
-        distinct.length;
+      ordered.length === assessments.length;
     const missingEvidence =
       covered &&
       assessments.some(({ missing }) => missing) &&
@@ -552,12 +607,11 @@ export async function evaluateSemantic(
       !negation.test(hypothesis) &&
       hypothesis.search(quantity) < 0 &&
       claimSubject !== undefined &&
-      assessments.length === distinct.length &&
-      new Set(ordered.map(({ evidence }) => evidence.quote)).size ===
-        distinct.length &&
-      distinct.every(({ passage }) => !passage.context) &&
+      assessments.length === candidates.length &&
+      ordered.length === candidates.length &&
+      candidates.every(({ passage }) => !passage.context) &&
       ((claim.hypothesis !== undefined && best > 0) ||
-        distinct.some(
+        candidates.some(
           ({ passage, detail }) =>
             passage.subject === claimSubject && detail === 0,
         )) &&
