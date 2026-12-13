@@ -344,8 +344,8 @@ I used Codex throughout implementation, architecture exploration, tests and debu
 
 <div align="center">
   <img src="public/puppet-mark.svg" alt="Pinocchio mark" width="44" />
-  <p><b>Built by <a href="https://chandrashekhar.me/">Chandrashekhar Yadav</a></b></p>
-  <p>With curiosity, Codex, and a healthy distrust of confident answers.</p>
+  <p><b>Built by <a href="https://chandrashekhar.me/">Chandrashekhar Yadav</a> with OpenAI Codex</b></p>
+  <p>With curiosity and a healthy distrust of confident answers.</p>
   <p><a href="https://pinocchio.chandrashekhar.me/">Live demo</a> · <a href="https://github.com/StarDust130/pinocchio">GitHub</a> · <a href="https://pinocchio.chandrashekhar.me/docs">Docs</a></p>
   <sub>🤥 A confident answer is not the same as a grounded answer.</sub>
 </div>
