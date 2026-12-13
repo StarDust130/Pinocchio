@@ -389,6 +389,18 @@ it("challenges an older rule when a retrieved amendment can change it", () => {
   expect(summarizeJudgment({ ...input, targets: ["s1"] }, corrected, []).decision).toBe("reject");
 });
 
+it("does not ask the judge to reconcile opening times for different facilities", () => {
+  const answer = "The Lyra studio opens at 9 a.m.";
+  const text = "The Lyra studio opens at 9 a.m. The Vega studio opens at 7 a.m.";
+  const input: JudgeInput = { answer, coverage: "full", evidence: [
+    evidenceRange({ sourceId: "studios", text }, 0, text.length),
+  ] };
+  const output = { claims: [{
+    ...first, reason: "The Lyra studio opens at 9 a.m.",
+  }] };
+  expect(summarizeJudgment(input, output, []).decision).toBe("accept");
+});
+
 it("does not count an unrelated sentence next to an amendment as addressing the amendment", () => {
   const answer = "Gallery guards can open the bronze cabinet alone.";
   const old = { sourceId: "handbook", page: 3, text: "Gallery guards can open the bronze cabinet alone." };
