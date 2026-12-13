@@ -353,6 +353,22 @@ it("accepts a completely correct answer with a cross-reference and a paraphrase"
   expect(findings.claims.map(claim => claim.evidence.length)).toEqual([2, 1]);
 });
 
+it("accepts a narrow authorization across a handbook and a scoped exception", () => {
+  const answer = "A conservator may transport a replica after getting written permission.";
+  const sources = [
+    { sourceId: "transport", text: "Conservators may move replicas once they have written authorization." },
+    { sourceId: "exception", text: "Original specimens may never leave the vault, even with written authorization." },
+  ];
+  const result = summarizeJudgment({
+    answer, coverage: "full",
+    evidence: sources.map(source => evidenceRange(source, 0, source.text.length)),
+  }, { claims: [{
+    ...first, reason: "Written authorization permits conservators to move replicas.",
+  }] }, []);
+  expect(result.decision).toBe("accept");
+  expect(result.claims[0].evidence[0].sourceId).toBe("transport");
+});
+
 it("challenges a decisive finding that omits a plausible competing record", () => {
   const answer = "The eastern gallery holds 48 visitors.";
   const text = "The reservation register says the eastern gallery holds 48 visitors. The signed floor plan lists the eastern gallery at 40 visitors.";
