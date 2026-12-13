@@ -116,7 +116,7 @@ test("inspects the saved benchmark, searches gold verdicts and opens an intact m
     if (isModelAsset(new URL(request.url()))) requests.push(request.url());
   });
   await page.goto("/");
-  const refresh = page.waitForResponse("**/benchmark-held-out-all-r4.json");
+  const refresh = page.waitForResponse("**/benchmark-held-out-all-r3.json");
   await page.getByRole("link", { name: "Benchmark", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Who checks the checker?" }),
@@ -126,8 +126,7 @@ test("inspects the saved benchmark, searches gold verdicts and opens an intact m
   );
   await expect(page.locator(".lab-engine")).toHaveCount(3);
   expect((await refresh).ok()).toBe(true);
-  await expect(page.getByRole("combobox", { name: "Published report" })).toContainText("✨ v1.4 · Refined (All)");
-  await choose(page, "Published report", "🛡️ v1.3 · Reliable (All)");
+  await expect(page.getByRole("combobox", { name: "Published report" })).toContainText("🛡️ v1.3 · Reliable (All)");
   await expect(page.getByText(/Deep · 3 errors/)).toBeVisible();
   await choose(page, "Published report", "🧠 v1.2 · Smarter (All)");
   await expect(page.getByText(/Deep · 3 errors/)).toBeVisible();
@@ -247,7 +246,7 @@ test("supports keyboard tabs and keeps the inspector in bounds across themes", a
 test("withholds original scenarios when the saved fingerprint differs", async ({
   page,
 }) => {
-  await page.route("**/benchmark-held-out-all-r4.json", async (route) => {
+  await page.route("**/benchmark-held-out-all-r3.json", async (route) => {
     const response = await route.fetch();
     const report: BenchmarkReport = await response.json();
     report.dataset.fingerprint = "different";
