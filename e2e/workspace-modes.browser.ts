@@ -19,7 +19,6 @@ test("keeps references, PDF attachments and completed checks in their own modes"
 }) => {
   await page.goto("/");
   await notes(page).fill("The standard return window is 30 days.");
-  await answer(page).fill("The standard return window is 30 days.");
   await page
     .getByLabel("Upload reference files")
     .setInputFiles(
@@ -28,6 +27,7 @@ test("keeps references, PDF attachments and completed checks in their own modes"
   await expect(
     page.getByRole("list", { name: "Attached sources" }),
   ).toContainText("quick-policy.pdf");
+  await answer(page).fill("The standard return window is 30 days.");
   await page.getByRole("button", { name: "Check claims" }).click();
   await expect(
     page.getByRole("region", { name: "Evaluation summary" }),
@@ -42,13 +42,13 @@ test("keeps references, PDF attachments and completed checks in their own modes"
     page.getByRole("region", { name: "Evaluation summary" }),
   ).toHaveCount(0);
   await notes(page).fill("The workshop starts at eight.");
-  await answer(page).fill("The workshop starts at eight.");
   await page
     .getByLabel("Upload reference files")
     .setInputFiles(pdf("semantic-policy.pdf", "The workshop starts at eight."));
   await expect(
     page.getByRole("list", { name: "Attached sources" }),
   ).toContainText("semantic-policy.pdf");
+  await answer(page).fill("The workshop starts at eight.");
 
   await mode(page, /^Quick/).click();
   await expect(
@@ -108,7 +108,12 @@ test("limits hosted Deep evaluations in browser storage", async ({ page }) => {
   await mode(page, /^Deep/).click();
   await expect(answer(page)).not.toHaveValue("", { timeout: 10_000 });
   await page.getByRole("button", { name: "Reset" }).click();
-  await notes(page).fill("The return window is 30 days.");
+  await page.getByLabel("Upload reference files").setInputFiles({
+    name: "returns.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("The return window is 30 days."),
+  });
+  await expect(page.getByRole("list", { name: "Attached sources" })).toContainText("returns.txt");
   await answer(page).fill("The return window is 30 days.");
   await expect(page.getByRole("button", { name: "Check claims" })).toBeEnabled();
 

@@ -429,6 +429,8 @@ test("cancelled Deep checks do not publish stale results", async ({ page }) => {
     page.getByRole("button", { name: /^customer-support-handbook\.pdf\b/i }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for customer-support-handbook.pdf" }).click();
+  await page.getByRole("menuitem", { name: "Remove document" }).click();
   await page
     .getByRole("textbox", { name: "Reference document" })
     .fill("Returns require a receipt.");
@@ -655,4 +657,46 @@ test("replaces the current sources and clears the answer after a successful uplo
   await expect(sources.getByRole("listitem")).toHaveCount(1);
   await expect(sources).toContainText("my-reference.pdf");
   await expect(answer).toHaveValue("");
+});
+
+test("offers an amendment from the last page of a long uploaded PDF", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("pinocchio-deep-cloud-consent-v3", "accepted");
+  });
+  const offeredPages = new Set<number>();
+  await page.route("**/api/deep", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({ json: { available: true, state: "ready", embeddingsAvailable: false } });
+      return;
+    }
+    const request = route.request().postDataJSON();
+    if (request.operation === "embed") {
+      await route.fulfill({ status: 503, json: { code: "cloudflare-configuration" } });
+      return;
+    }
+    expect(request.operation).toBe("retrieved");
+    for (const entry of request.evidence as Evidence[]) if (entry.page) offeredPages.add(entry.page);
+    const input: JudgeInput = { answer: request.answer, coverage: "retrieved", evidence: request.evidence };
+    const id = [...judgmentRequest(input).excerpts].find(([, item]) =>
+      item.evidence.page === 100 && item.evidence.quote.includes("Trainees are excluded"))?.[0];
+    await route.fulfill({ json: summarizeJudgment(input, { claims: [{
+      id: "s1", verdict: id ? "contradicted" : "uncertain",
+      reason: "The amended rule excludes trainees.", evidenceIds: id ? [id] : [],
+    }] }, []) });
+  });
+  await page.goto("/");
+  await openDeep(page);
+  await expect(page.getByRole("textbox", { name: "AI answer" })).not.toHaveValue("");
+  const pages = Array.from({ length: 100 }, (_, i) => i === 99
+    ? "Trainees are excluded. This amendment supersedes every earlier facility access rule."
+    : ["Trainees may enter the studio.", ...Array(12).fill("General building guidance applies.")].join("\n"));
+  await page.getByLabel("Upload reference files").setInputFiles({
+    name: "studio-access.pdf", mimeType: "application/pdf", buffer: pagePdf(pages),
+  });
+  await expect(page.getByRole("list", { name: "Attached sources" })).toContainText("100 pages");
+  await page.getByRole("textbox", { name: "AI answer" }).fill("Trainees may enter the studio.");
+  await page.getByRole("button", { name: "Prepare search index" }).click();
+  await page.getByRole("button", { name: /keyword/i }).click();
+  await expect(page.getByRole("heading", { name: "Reject", exact: true })).toBeVisible();
+  expect(offeredPages.has(100)).toBe(true);
 });
