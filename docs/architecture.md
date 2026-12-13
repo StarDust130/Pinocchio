@@ -31,7 +31,7 @@ The React-independent runner accepts engine adapters and source-separated cases.
 
 The runner matches spans, checks evidence provenance, and records metrics and failures in versioned JSON. It includes cancelled and failed gold claims in the denominator and keeps each track and runtime identifiable. The lab fetches the saved static report and checkpoints the most recent local run in tab-scoped session storage. Opening a case in Playground passes its stable ID to load the original answer and source boundaries. See [Benchmark Lab](benchmark.md).
 
-## Deep local evaluation
+## Deep evaluation
 
 Deep assigns stable statement and source-range IDs. The Gemini 2.5 Flash-Lite request uses a compact structured-output schema and treats the answer and sources as data. The validator checks each row independently, including exact citation ranges, explicit workflow prerequisites, dated rule changes, and literal elapsed-time equivalence. The browser also checks every returned citation against its original source. TypeScript builds the explanation from the final verdict counts and distinct reasons across the final claims.
 
@@ -41,11 +41,11 @@ Deep can recheck invalid rows once or expand the evidence for unresolved claims.
 
 When validation is complete and every claim is supported, the summary shows **Accept** for full coverage and **Supported by evidence** for retrieved coverage. The summary lists coverage separately and shows **Review required** for inconclusive results, including incomplete validation. The exported decision still uses `review` for all-supported results with retrieved coverage. A validated contradiction can still produce **Reject**. Deep treats sparse text and detected raster images as partial PDF extraction and prompts users to check the original for missing content. Complex tables, drawings, and column reading order still require inspection of the original.
 
-The loopback-only route meters provider calls and applies per-request limits and independent per-process request budgets for each provider. Transient Gateway failures can retry within the request deadline. Quota and billing failures surface directly. Cloudflare handles embeddings directly, and Vercel AI Gateway handles judgment. The browser reports the provider, latency, reported input and output tokens, and any available billed cost or Cloudflare Neurons. Keep public inference closed until durable abuse and spending controls are in place.
+The Deep route accepts loopback development sessions and, when `PINOCCHIO_HOSTED_ENABLED=true`, same-origin production Playground requests. It meters provider calls and applies per-request limits and independent per-process request budgets for each provider. Hosted Playground use also records a best-effort three-per-UTC-day counter in localStorage; clearing storage or calling the endpoint directly bypasses it. Transient Gateway failures can retry within the request deadline. Quota and billing failures surface directly. Cloudflare handles embeddings directly, and Vercel AI Gateway handles judgment. The browser reports the provider, latency, reported input and output tokens, and any available billed cost or Cloudflare Neurons.
 
 ## Benchmark follow-up
 
-The lab separates static published JSON from the latest browser session. Version 2 reports keep strict v1 scoring, include a checkpoint digest and record the execution policy. The shared CLI and browser runner check compatibility before resuming. Separate workers share prepared indexes, while the local route checks enrollment and reserves provider attempts under a lock. A local ledger in the ignored .pinocchio directory survives server restarts. Local quota checks rely on a trusted development machine. Public inference remains disabled.
+The lab separates static published JSON from the latest browser session. Version 2 reports keep strict v1 scoring, include a checkpoint digest and record the execution policy. The shared CLI and browser runner check compatibility before resuming. Separate workers share prepared indexes, while the local route checks enrollment and reserves provider attempts under a lock. A local ledger in the ignored .pinocchio directory survives server restarts. Local quota checks rely on a trusted development machine. Live Deep benchmark enrollment remains loopback-only in production.
 
 See the [measurement guide](benchmark.md) and [draft review workflow](benchmark-review.md). The v2 draft has no human approval or published measurements.
 
@@ -53,7 +53,7 @@ See the [measurement guide](benchmark.md) and [draft review workflow](benchmark-
 
 Measure retrieval and judgment on independently reviewed examples before broadening supported tasks.
 
-Static examples and versioned benchmark JSON in Git. Session memory first; IndexedDB only if history matters. No remote database. Hosted endpoints must remain disabled until persistent/platform rate limiting, spending limits, input caps, timeouts and privacy notices are configured. Never expose API keys. Use text-based PDFs only at first.
+Static examples and versioned benchmark JSON in Git. Session memory first; IndexedDB only if history matters. No remote database. Hosted endpoints stay disabled unless explicitly enabled with server-side secrets. Production needs provider-side spending limits; per-process limits and a browser counter are not a global cap. Never expose API keys. Use text-based PDFs only at first.
 
 Evaluate the evaluator using human-reviewed held-out documents. Report claim extraction, evidence retrieval, verification, false acceptance, abstention, latency and cost separately. Compare modes on identical claims as well as end-to-end answers.
 
