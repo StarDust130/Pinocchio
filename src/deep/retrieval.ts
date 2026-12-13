@@ -223,7 +223,7 @@ export function normalizedVectors(vectors: number[][], expected: number) {
   return array;
 }
 
-export function rankEvidence(indexes: PreparedIndex[], queries: string[], vectors?: Float32Array, expanded = false): Evidence[] {
+export function rankEvidence(indexes: PreparedIndex[], queries: string[], vectors?: Float32Array, expanded = false, lexicalQueries: string[] = []): Evidence[] {
   const entries = indexes.flatMap(({ chunks, vectors }) => chunks.map((chunk, i) => ({
     ...chunk, vector: vectors?.subarray(i * EMBEDDING_DIMENSIONS, (i + 1) * EMBEDDING_DIMENSIONS),
   })));
@@ -232,14 +232,14 @@ export function rankEvidence(indexes: PreparedIndex[], queries: string[], vector
     for (const term of terms.keys()) frequencies.set(term, (frequencies.get(term) ?? 0) + 1);
   }
   const average = entries.reduce((sum, { length }) => sum + length, 0) / (entries.length || 1) || 1;
-  const rankings = queries.map((query, q) => {
+  const rankings = [...queries, ...lexicalQueries].map((query, q) => {
     const queryTerms = [...new Set(words(query))];
     const lexical: [number, number][] = [];
     const semantic: [number, number][] = [];
     const revisions: [number, number][] = [];
     const exceptions: [number, number][] = [];
     const lexicalOnly: [number, number][] = [];
-    const queryVector = vectors?.subarray(q * EMBEDDING_DIMENSIONS, (q + 1) * EMBEDDING_DIMENSIONS);
+    const queryVector = q < queries.length ? vectors?.subarray(q * EMBEDDING_DIMENSIONS, (q + 1) * EMBEDDING_DIMENSIONS) : undefined;
     for (const [i, { terms, length, vector }] of entries.entries()) {
       let score = 0;
       let topicMatches = 0;
@@ -253,7 +253,7 @@ export function rankEvidence(indexes: PreparedIndex[], queries: string[], vector
       }
       if (score > 0) {
         lexical.push([i, score]);
-        if (topicMatches >= Math.min(2, queryTerms.length) && [...applicability].some((term) => terms.has(term)))
+        if (topicMatches >= 1 && [...applicability].some((term) => terms.has(term)))
           revisions.push([i, score]);
         if (queryVector && !vector) lexicalOnly.push([i, score]);
         if (topicMatches >= Math.min(2, queryTerms.length) &&
@@ -276,7 +276,7 @@ export function rankEvidence(indexes: PreparedIndex[], queries: string[], vector
   // Allow one primary chunk per query before spending the shared budget on
   // neighbors and exceptions. Large claim lists leave less room for expansion.
   let budget = Math.max(Math.floor(DEEP_LIMITS.evidenceBytes * 0.64),
-    Math.min(DEEP_LIMITS.evidenceBytes, queries.length * (DEEP_LIMITS.chunkBytes - 120)));
+    Math.min(DEEP_LIMITS.evidenceBytes, rankings.length * (DEEP_LIMITS.chunkBytes - 120)));
   let bytes = 0;
   function add(index: number, sourceId?: string) {
     const evidence = entries[index]?.evidence;

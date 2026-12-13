@@ -47,7 +47,7 @@ function work<T>(task: DeepWork, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted();
   if (typeof Worker === "undefined") {
     const result = task.type === "prepare" ? prepareChunks(task.sources) :
-      rankEvidence(task.indexes, task.queries, task.vectors, task.expanded);
+      rankEvidence(task.indexes, task.queries, task.vectors, task.expanded, task.lexicalQueries);
     return Promise.resolve(result as T);
   }
   const worker = new Worker(new URL("./deep.worker.ts", import.meta.url), { type: "module", name: "pinocchio-deep" });
@@ -253,6 +253,7 @@ export class DeepSession {
     let offer: Evidence[] = [];
     let expanded = false;
     let queries: string[] = [];
+    let lexicalQueries: string[] = [];
     let strategy: DeepResult["retrieval"]["strategy"] = "full";
     const warnings: string[] = [];
     if (imagePages) warnings.push(`${imagePages} PDF page(s) contain images. Deep checks the extracted text. Review the images in the original PDF.`);
@@ -323,7 +324,9 @@ export class DeepSession {
       }
       if (keywordOnly || indexes.some((item) => !item.vectors))
         warnings.push("At least one reference was searched by keywords only. Relevant passages with different wording may be missed.");
-      offer = await work<Evidence[]>({ type: "search", indexes, queries, vectors, expanded: false }, signal);
+      lexicalQueries = [...new Set(statements(answer, atomic).map(({ hypothesis, text }) => hypothesis ?? text))]
+        .filter(query => !queries.includes(query));
+      offer = await work<Evidence[]>({ type: "search", indexes, queries, lexicalQueries, vectors, expanded: false }, signal);
     }
 
     const statementIds = statements(answer, atomic);
@@ -352,11 +355,12 @@ export class DeepSession {
       claim.verdict === "uncertain" && (!claim.unresolved || claim.status === "insufficient-coverage"));
     if (repair.length || needsMoreEvidence) {
       try {
-        let followUp: Parameters<typeof check>[0] | undefined = repair.length ? { ...request, targets: repair } : undefined;
+        let followUp: Parameters<typeof check>[0] | undefined = repair.length ? { ...request, targets: repair, feedback: result.validation.feedback } : undefined;
         let widerEvidence = false;
         if (needsMoreEvidence && request.operation === "retrieved") {
           stage?.("Expanding evidence search…");
-          const wider = fit(await work<Evidence[]>({ type: "search", indexes, queries, vectors, expanded: true }, signal));
+          const expandedOffer = await work<Evidence[]>({ type: "search", indexes, queries, lexicalQueries, vectors, expanded: true }, signal);
+          const wider = fit([...new Map([...request.evidence, ...expandedOffer].map(item => [item.passageId, item])).values()]);
           const previous = new Set(request.evidence.map(({ passageId }) => passageId));
           const addsEvidence = wider.some(({ passageId }) => !previous.has(passageId));
           if (!partialPdf && fullReferenceFits(sources, answer, atomic, true)) {
