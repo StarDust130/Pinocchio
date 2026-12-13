@@ -1,37 +1,35 @@
 <div align="center">
-  <img src="public/mascot/welcome.svg" alt="Pinocchio, the little wooden fact checker" width="144" />
-
+  <img src="public/mascot/static/welcome.svg" alt="Pinocchio mascot" width="88" />
   <h1>Pinocchio.</h1>
-  <h3>Every claim needs proof.</h3>
-  <p>A little wooden puppet with a big question: <i>is that actually true?</i></p>
-  <p>Check AI answers against your own documents, find the evidence, and see where the answer goes wrong.</p>
-
-  <a href="https://pinocchio.chandrashekhar.me/"><img src="https://img.shields.io/badge/Explore_the_Playground-292C24?style=for-the-badge&logo=vercel&logoColor=white" alt="Explore the Playground" /></a>
-  <a href="https://pinocchio.chandrashekhar.me/benchmark"><img src="https://img.shields.io/badge/Benchmark_Lab-647553?style=for-the-badge" alt="Benchmark Lab" /></a>
-  <a href="https://pinocchio.chandrashekhar.me/docs"><img src="https://img.shields.io/badge/Read_the_Docs-B27953?style=for-the-badge" alt="Documentation" /></a>
-
-  <br /><br />
-
+  <p><b>Trust, but verify.</b> 🔎</p>
+  <p>Check AI answers against your documents. See the claims, verdicts and evidence.</p>
+  <p>
+    <a href="https://pinocchio.chandrashekhar.me/"><b>Try the playground ↗</b></a>
+    &nbsp; · &nbsp; <a href="https://pinocchio.chandrashekhar.me/benchmark">Benchmark</a>
+    &nbsp; · &nbsp; <a href="https://pinocchio.chandrashekhar.me/docs">Docs</a>
+    &nbsp; · &nbsp; <a href="#-run-it-locally">Quick start</a>
+  </p>
   <a href="https://github.com/StarDust130/pinocchio/actions/workflows/ci.yml"><img src="https://github.com/StarDust130/pinocchio/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&amp;logoColor=white" alt="Next.js 16" />
   <img src="https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&amp;logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Local--first-647553" alt="Local-first" />
-  <img src="https://img.shields.io/badge/Core-no_paid_API-B27953" alt="No paid API required for the core" />
-
-  <sub>Built for SafeAI's <b>Grounded or not</b> engineering take-home · December 2026</sub>
 </div>
 
 ---
 
-## 🌱 The idea
+## 🌱 How it works
 
-AI can produce a convincing answer even when the source says something completely different. A similar sentence, a confident tone, or a citation alone is not proof.
+<div align="center">
+  <table>
+    <tr>
+      <td align="center" width="33%"><b>📄 Add a source</b><br /><sub>Paste text or upload TXT and text-based PDFs.</sub></td>
+      <td align="center" width="33%"><b>💬 Check an answer</b><br /><sub>Choose Quick, Semantic or Deep.</sub></td>
+      <td align="center" width="33%"><b>🔎 Inspect the evidence</b><br /><sub>See verdicts, source quotations and context.</sub></td>
+    </tr>
+  </table>
+</div>
 
-Pinocchio is a **source-grounded claim checker**, not a general-purpose fact checker. Give it a reference document and an AI-generated answer. It extracts factual claims, checks them against the supplied evidence, and explains its verdict with original source quotations.
-
-I started with the assignment's small, keyless TypeScript function and CLI, then explored what a usable evaluation product could look like — document uploads, three verification engines, a visual evidence inspector, and a reproducible Benchmark Lab.
-
-> **The design constraint:** build as much as possible without paying for inference. Keep simple checks local, download a small model only when needed, and use cloud AI selectively for the hard cases.
+Quick works without an API key. Semantic adds an optional on-device model, while Deep uses cloud providers with your consent. Each finding links back to the source so you can judge the context yourself.
 
 ## 📖 A little tour
 
@@ -166,6 +164,8 @@ The example PDFs and precomputed indexes are bundled in [`public/deep/`](public/
 ## 📊 Who checks the checker?
 
 Benchmark Lab separates **answer groundedness** (does the document support this answer?) from **evaluator accuracy** (did Pinocchio produce the correct verdict?).
+
+The default **✨ v1.4 · Refined** diagnostic evaluated 18 scenarios and 72 claims on all three engines. Quick matched **8/72**, Semantic **26/72**, and Deep **67/72**. Deep recorded **zero false approvals** and **two citation-validation errors**, so the report retains a failed status. These provisional, AI-authored cases informed development and do not establish independent or production accuracy. [Inspect the measured report](public/benchmark-held-out-all-r4.json) · [Read the analysis](docs/benchmark.md)
 
 The v1 dataset contains **30 synthetic scenarios and 120 gold claims**, split into development, validation and held-out families. The historical comparison below uses 18 held-out scenarios and 72 claims, evaluated end-to-end on Node.js on a Ryzen 5 5500U laptop.
 
