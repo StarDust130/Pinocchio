@@ -111,9 +111,7 @@ function Lab({ clear }: { clear: () => void }) {
   const [mode, setMode] = usePreference<string>("mode", "quick", [
     "quick",
     "semantic",
-    "deep",
     "both",
-    "all",
   ]);
   const [track, setTrack] = usePreference<Track>("track", "end-to-end", [
     "atomic",
@@ -584,9 +582,8 @@ function Lab({ clear }: { clear: () => void }) {
             >
               <option value="quick">⚡ Quick</option>
               <option value="semantic">🧠 Semantic</option>
-              {local && <option value="deep">🔬 Deep (local cloud)</option>}
-              {local && <option value="all">All · includes Deep</option>}
-              <option value="both">All local · Quick + Semantic</option>
+              <option value="deep" disabled>🔬 Deep · Coming soon</option>
+              <option value="both">🏠 All Local · Quick + Semantic</option>
             </LabSelect>
           </label>
           <Popover.Root>
