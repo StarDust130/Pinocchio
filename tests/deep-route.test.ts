@@ -75,7 +75,7 @@ describe("Deep local availability", () => {
     },
   );
 
-  it("rejects a foreign origin, production and Vercel even with local settings", async () => {
+  it("rejects a foreign origin and keeps Vercel disabled without opt-in", async () => {
     localEnv();
     const request = new Request("http://127.0.0.1:3433/api/deep", {
       method: "POST",
@@ -87,13 +87,41 @@ describe("Deep local availability", () => {
       available: false,
       state: "disabled",
     });
+    expect(
+      (
+        await deepPost(
+          new Request("https://example.com/api/deep", {
+            method: "POST",
+            headers: {
+              origin: "https://example.com",
+              "content-type": "application/json",
+            },
+            body: "{}",
+          }),
+        )
+      ).status,
+    ).toBe(403);
     vi.stubEnv("VERCEL", undefined);
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("PINOCCHIO_HOSTED_ENABLED", "true");
     expect(await status()).toMatchObject({
-      available: false,
-      state: "disabled",
+      available: true,
+      state: "ready",
+      hosted: true,
     });
+  });
+
+  it("allows production playground validation and rejects benchmark and cross-origin requests", async () => {
+    localEnv();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("PINOCCHIO_HOSTED_ENABLED", "true");
+    const url = "https://example.com/api/deep";
+    const headers = { origin: "https://example.com", "content-type": "application/json" };
+    expect((await deepPost(new Request(url, { method: "POST", headers, body: "{}" }))).status).toBe(400);
+    expect((await deepPost(new Request(url, { method: "POST", headers: { ...headers, origin: "https://other.example" }, body: "{}" }))).status).toBe(403);
+    expect((await deepPost(new Request(url, { method: "PUT", headers, body: "{}" }))).status).toBe(403);
+    expect((await deepPost(new Request(url, { method: "POST", headers: { ...headers, "x-benchmark-run": "test" }, body: "{}" }))).status).toBe(403);
   });
 });
 
