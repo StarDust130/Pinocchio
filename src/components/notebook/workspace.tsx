@@ -909,18 +909,25 @@ export function Workspace({
         }
       });
     } catch (failure) {
-      if (operation.current === controller) {
+      if (operation.current === controller && revision.current === startedRevision) {
         if (semanticWorker) releaseModel();
         const canUseKeywords = mode === "deep" && failure instanceof Error &&
           "keywordFallback" in failure && failure.keywordFallback === true;
         setKeywordFallback(canUseKeywords);
         const retry = failure instanceof Error && "retryAfter" in failure ? Number(failure.retryAfter) : 0;
-        update({
-          error:
-            (mode === "deep" || semanticWorker) && failure instanceof Error
-              ? retry > 0 && Number.isFinite(retry) ? `${failure.message} Retry in ${retry} seconds.` : failure.message
-              : "Quick could not evaluate these inputs. Check your sources and try again.",
-        });
+        const message =
+          (mode === "deep" || semanticWorker) && failure instanceof Error
+            ? retry > 0 && Number.isFinite(retry) ? `${failure.message} Retry in ${retry} seconds.` : failure.message
+            : "Quick could not evaluate these inputs. Check your sources and try again.";
+        if (semanticWorker && report) {
+          update({
+            report,
+            showClaims: report.result.claims.length > 0,
+            error: `${message} Showing the previous completed check for these inputs.`,
+          });
+        } else {
+          update({ error: message });
+        }
       }
     } finally {
       if (operation.current === controller) {
