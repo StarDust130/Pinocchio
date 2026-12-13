@@ -561,8 +561,6 @@ async function validateResume(
     previous.runs.length !== expected.runs.length
   )
     throw invalid;
-  if ((previous.attempts ?? 0) >= 6)
-    throw new Error("This checkpoint reached its five-resume limit.");
   if (previous.pauseUntil && previous.pauseUntil > Date.now())
     throw new Error(
       "Deep is cooling down. Resume after " +
@@ -716,6 +714,8 @@ export async function runBenchmark(options: {
   }
   function stopOnCloudFailure(error: unknown) {
     stopped = true;
+    if (error && typeof error === "object" && "code" in error &&
+        ["cloudflare-quota", "budget"].includes(String(error.code))) return;
     const seconds =
       error && typeof error === "object" && "retryAfter" in error
         ? Number(error.retryAfter)
