@@ -340,11 +340,11 @@ export default function Docs() {
               </li>
               <li>
                 <h3>🛡️ Measure the remaining failures</h3>
-                <p>We withdrew the run after accuracy and evidence matches fell. The replacement recovered two opening-time verdicts by keeping locations separate. It hit the resume limit, so v1.3 is the default.</p>
+                <p>Refined recovered both opening-time verdicts and reached 67 of 72, with zero false approvals. Two actor citations failed validation, and strict evidence matches fell from 41 to 40 of 53.</p>
               </li>
               <li>
                 <h3>⏱️ Resume after provider cooldowns</h3>
-                <p>Checkpoints saved progress through two Gateway cooldowns. Known v1.4 charges were $0.00362; two attempts had unknown cost.</p>
+                <p>The local CLI saved progress and resumed automatically after two Gateway cooldowns. Known Gateway charges were $0.00362.</p>
               </li>
               <li>
                 <h3>📄 Check distant amendments separately</h3>
