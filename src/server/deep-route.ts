@@ -46,13 +46,7 @@ export function deepStatus(request: Request) {
   }
   if (!isLocalHost(request.headers.get("host"), port)) return response({ available: false, state: "local-address", localUrl: `http://127.0.0.1:${port}` });
   const available = gatewayConfigured();
-  let quota;
-  try {
-    const left = ledger.remaining();
-    quota = { ...left, gateway: Math.min(left.gateway, budgets.gateway.cap - budgets.gateway.total),
-      cloudflare: Math.min(left.cloudflare, budgets.cloudflare.cap - budgets.cloudflare.total) };
-  } catch { quota = null; }
-  return response({ available, state: available ? "ready" : "configuration", embeddingsAvailable: cloudflareConfigured(), quota });
+  return response({ available, state: available ? "ready" : "configuration", embeddingsAvailable: cloudflareConfigured() });
 }
 
 async function readBody(request: Request, signal: AbortSignal): Promise<unknown> {
@@ -220,16 +214,19 @@ export async function deepPost(request: Request) {
     }
     function reserve(provider: keyof typeof budgets) {
       signal.throwIfAborted();
-      const limit = providerLimit(provider);
+      const limit = hosted ? providerLimit(provider) : undefined;
       if (limit) throw new LocalLimit(limit);
+      if (!hosted && !id) ledger.checkCooldown();
       if (id && operationId) {
         try { ledger.reserve(id,operationId,provider,attempts === 0); }
         catch (error) { throw error instanceof BudgetError ? error : new BudgetError("Deep could not reserve the local quota."); }
       }
       service = provider;
       attempts++;
-      budgets[provider].total++;
-      budgets[provider].recent.push(Date.now());
+      if (hosted) {
+        budgets[provider].total++;
+        budgets[provider].recent.push(Date.now());
+      }
     }
     if (data.operation === "embed") {
       if (data.values.some((value) => !value.trim() || byteLength(value) > DEEP_LIMITS.embeddingBytes))
@@ -285,7 +282,7 @@ export async function deepPost(request: Request) {
     return response(summarizeJudgment(judgeInput, output, [usage]));
   } catch (error) {
     if (error instanceof BudgetError) return denied(error,attemptedUsage());
-    if (id && (error instanceof CloudflareFailure || error instanceof GatewayFailure) && error.retryAfter) {
+    if (!hosted && (error instanceof CloudflareFailure || error instanceof GatewayFailure) && error.retryAfter) {
       try { ledger.defer(error.retryAfter); } catch { return denied(undefined,attemptedUsage()); }
     }
     if (signal.aborted) return response({ usage:attemptedUsage(), error: timeout.aborted ? "Deep timed out. Try a smaller evaluation." : "Deep was cancelled." }, timeout.aborted ? 504 : 499);

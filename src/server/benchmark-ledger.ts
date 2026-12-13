@@ -31,39 +31,23 @@ const record = z.strictObject({
   concurrency: counter.min(1).max(2),
   requests: z.array(z.uuid()).max(160),
 });
-const schema = z.strictObject({
-  day: z.string().date(),
+const schema = z.object({
   runs: z.record(z.uuid(), record),
-  gateway: counter.max(48),
-  cloudflare: counter.max(112),
   until: counter,
 });
 type State = z.infer<typeof schema>;
 type Provider = keyof typeof providerCaps;
 type Start = Omit<z.infer<typeof record>, "requests">;
-function quota(state: State) {
-  const runs = Object.values(state.runs);
-  return {
-    full: 3 - runs.filter((run) => !run.sample).length,
-    sample: 6 - runs.filter((run) => run.sample).length,
-    gateway: state.gateway,
-    cloudflare: state.cloudflare,
-  };
-}
 
 // Lock covers the synchronous read/check/write transaction across dev workers.
 // A crash while locked fails closed. Never recreate a malformed ledger.
 export function benchmarkLedger(directory = ".pinocchio") {
   const file = join(directory, "benchmark.json");
   function read(): State {
-    const day = new Date().toISOString().slice(0, 10);
     if (existsSync(file)) {
-      const current = schema.parse(JSON.parse(readFileSync(file, "utf8")));
-      if (current.day === day) return current;
-      if (current.day > day)
-        throw new BudgetError("Check the local clock before running Deep.");
+      return schema.parse(JSON.parse(readFileSync(file, "utf8")));
     }
-    return { day, runs: {}, ...providerCaps, until: 0 };
+    return { runs: {}, until: 0 };
   }
   function update(action: (state: State) => void) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -99,12 +83,12 @@ export function benchmarkLedger(directory = ".pinocchio") {
     const run = z.uuid().safeParse(id).success && state.runs[id];
     if (!run)
       throw new BudgetError(
-        "This Deep run is unknown or expired at midnight UTC. Authorize a new run.",
+        "This Deep run is unknown. Authorize a new run.",
       );
     return run;
   }
   return {
-    remaining: () => quota(read()),
+    checkCooldown: () => cooldown(read()),
     start(id: string, settings: Start, resume: boolean) {
       update((state) => {
         cooldown(state);
@@ -114,15 +98,6 @@ export function benchmarkLedger(directory = ".pinocchio") {
           return;
         }
         if (state.runs[id]) throw new BudgetError("Deep run already started.");
-        const left = quota(state);
-        if ((settings.sample ? left.sample : left.full) <= 0)
-          throw new BudgetError(
-            "No Deep starts left for this mode. Allowances reset at midnight UTC.",
-          );
-        if (!left.gateway || (settings.cloudflare && !left.cloudflare))
-          throw new BudgetError(
-            "Daily Deep provider budget exhausted. Resets at midnight UTC.",
-          );
         state.runs[id] = { ...settings, requests: [] };
       });
     },
@@ -141,15 +116,13 @@ export function benchmarkLedger(directory = ".pinocchio") {
           throw new BudgetError("Duplicate Deep request.");
         if (
           run.remainingCents < reserveCents[provider] ||
-          run[provider] <= 0 ||
-          state[provider] <= 0
+          run[provider] <= 0
         )
           throw new BudgetError(
-            "Deep run or daily provider budget exhausted. Check usage before starting again.",
+            "Deep run budget exhausted. Check usage before starting again.",
           );
         if (first) run.requests.push(requestId);
         run[provider]--;
-        state[provider]--;
         run.remainingCents -= reserveCents[provider];
       });
     },

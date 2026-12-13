@@ -13,7 +13,7 @@ const settings = {
   remainingCents: 5,
   concurrency: 2,
 };
-it("survives restart, limits starts, and reserves both providers plus retries against one hard budget", () => {
+it("allows unlimited starts across restarts and honors run budgets and provider cooldowns", () => {
   const path = mkdtempSync(join(tmpdir(), "pinocchio-"));
   const first = benchmarkLedger(path);
   const id = crypto.randomUUID();
@@ -26,10 +26,12 @@ it("survives restart, limits starts, and reserves both providers plus retries ag
   ).toThrow(/changed/);
   again.start(crypto.randomUUID(), settings, false);
   again.start(crypto.randomUUID(), settings, false);
-  expect(() => first.start(crypto.randomUUID(), settings, false)).toThrow(
-    /starts/,
-  );
-  first.start(crypto.randomUUID(), { ...settings, sample: true }, false);
+  for (let i = 0; i < 13; i++) {
+    const run = crypto.randomUUID();
+    first.start(run, { ...settings, sample: i % 2 === 0, remainingCents: 8 }, false);
+    for (let call = 0; call < 4; call++)
+      first.reserve(run, crypto.randomUUID(), "gateway", true);
+  }
   const call = crypto.randomUUID();
   first.reserve(id, call, "gateway", true);
   expect(() => again.reserve(id, call, "gateway", true)).toThrow(/Duplicate/);
@@ -38,12 +40,6 @@ it("survives restart, limits starts, and reserves both providers plus retries ag
   expect(() => first.reserve(id, crypto.randomUUID(), "gateway", true)).toThrow(
     /exhausted/,
   );
-  expect(again.remaining()).toEqual({
-    full: 0,
-    sample: 5,
-    gateway: 46,
-    cloudflare: 111,
-  });
   again.defer(30);
   expect(() => first.start(id, settings, true)).toThrow(/cooling/);
 });
