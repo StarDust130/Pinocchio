@@ -271,3 +271,92 @@ describe("benchmark integrity", () => {
     });
   });
 });
+
+it("keeps span recall independent from judgment errors and enforces scoring versions", async () => {
+  const example = structuredClone(item);
+  const [first, second] = example.claims;
+  const alternative = second.evidence;
+  first.proofSets = [first.evidence, alternative];
+  const options = {
+    cases: [example],
+    environment,
+    tracks: ["end-to-end"] as const,
+    engines: [
+      {
+        id: "test",
+        check: (): ClaimResult[] => [
+          { ...makeClaim(first), evidence: alternative },
+          {
+            id: "s2",
+            start: second.start,
+            end: second.end,
+            text: second.text,
+            verifiedBy: "judge",
+            status: "invalid-citation",
+            verdict: "uncertain",
+            reason: "bad citation",
+            evidence: [],
+          },
+        ],
+      },
+    ],
+  };
+  const strict = await runBenchmark(options);
+  const reviewed = await runBenchmark({
+    ...options,
+    scoringVersion: "adjudicated-v2",
+  });
+  expect(strict.runs[0].cases[0].claims[0].finalEvidence).toBe(false);
+  expect(reviewed.runs[0].cases[0].claims[0].evidenceIntegrity).toBe(
+    "alternative",
+  );
+  expect(strict.runs[0].metrics).toMatchObject({
+    errors: 1,
+    missing: 2,
+    extraction: { matched: 2 },
+  });
+  await expect(
+    runBenchmark({
+      ...options,
+      resume: strict,
+      scoringVersion: "adjudicated-v2",
+    }),
+  ).rejects.toThrow(/checkpoint/iu);
+});
+
+it("scores uncertainty context separately and queues unfamiliar proof for review", () => {
+  const [first, second] = item.claims;
+  const gold = { ...first, verdict: "uncertain" as const };
+  const actual: ClaimResult = {
+    id: "s1",
+    start: gold.start,
+    end: gold.end,
+    text: gold.text,
+    verifiedBy: "judge",
+    verdict: "uncertain",
+    reason: "Conflicting sources",
+    evidence: [],
+    context: gold.evidence,
+  };
+  expect(claimRow(gold, actual, "missing", undefined, [])).toMatchObject({
+    contextCorrect: true,
+    finalEvidence: undefined,
+  });
+  expect(
+    claimRow(
+      first,
+      { ...makeClaim(first), evidence: second.evidence },
+      "missing",
+      undefined,
+      [],
+    ),
+  ).toMatchObject({
+    evidenceIntegrity: "unadjudicated",
+    finalEvidence: undefined,
+  });
+  const bad = structuredClone(item);
+  bad.claims[0].proofSets = [
+    [{ ...first.evidence[0], quote: "not an original quote" }],
+  ];
+  expect(() => validateCases([bad])).toThrow(/invalid gold claim/iu);
+});
