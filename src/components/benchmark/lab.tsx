@@ -59,6 +59,10 @@ type Selection = {
   resume?: BenchmarkReport;
 };
 const published = {
+  refined: {
+    label: "✨ v1.4 · Refined (All)",
+    url: "/benchmark-held-out-all-r4.json",
+  },
   reliability: {
     label: "🛡️ v1.3 · Reliable (All)",
     url: "/benchmark-held-out-all-r3.json",
@@ -98,7 +102,7 @@ function Lab({ clear }: { clear: () => void }) {
   const local = useSyncExternalStore(subscribe, loopback, () => false);
   const [publication, setPublication] = usePreference<keyof typeof published>(
     "publication",
-    "reliability",
+    "refined",
     Object.keys(published),
   );
   const [suite, setSuite] = usePreference<string>("suite", "held-out", [
