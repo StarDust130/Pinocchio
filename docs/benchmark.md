@@ -155,9 +155,9 @@ Two synthetic references separate from the v1 diagnostic cases were checked loca
 
 Each long-document check used four Cloudflare preparation requests and one query request. The last preparation took 10.75 s and the warm check took 3.91 s. Each recorded roughly 2.84 Neurons across preparation and lookup, with dollar charges unavailable. A separate local rerun matched 8/72 verdicts for Quick and 26/72 for Semantic.
 
-### ✨ v1.4 · Refined (All)
+### Withdrawn v1.4 diagnostic
 
-The [default report](../public/benchmark-held-out-all-r4.json) measures all three engines on the same 18 v1 diagnostic scenarios and 72 end-to-end gold claims. The published run retains failed status for two Deep citation-validation errors. All cases were attempted and no claims were left unrun.
+The withdrawn run measured all three engines on 18 scenarios and 72 claims. Two Deep citation errors left it in failed status. The raw measurement is retained locally in `.pinocchio/withdrawn-v14.json`.
 
 | Engine | Correct verdicts, v1.3 → v1.4 | False approvals | Strict evidence matches | Warm p50 / p95, v1.4 |
 | --- | ---: | ---: | ---: | ---: |
@@ -168,6 +168,16 @@ The [default report](../public/benchmark-held-out-all-r4.json) measures all thre
 Deep's v1.3 p50/p95 was 1.36/5.26 s. Known Gateway charges went from $0.0032974 for 21 attempts to $0.0036217 for 25 attempts. Two throttled attempts have unknown charges. The run resumed twice after provider cooldowns. No Cloudflare calls were needed for these references.
 
 The remaining misses include two collection claims where conflict validation withheld a decision, an invoice deadline with competing scopes, a ferry claim that should have remained uncertain, two invalid pet citations, and an unresolved replica conflict incorrectly labeled contradicted. The unchanged diagnostic labels informed earlier development. These measurements do not establish unseen accuracy.
+
+Comparing the saved claim rows isolates three regressions:
+
+- **Warehouse opening times (two claims).** Validation treated a different warehouse's time as competing evidence and withheld both verdicts after repair. Conflict hints now preserve named scope before comparing values.
+- **Seasonal ferry (one claim).** Gemini labeled a schedule with an unresolved season boundary unsupported. The judge instructions distinguish facts that are absent from rules that exist but have unresolved applicability.
+- **Persistent misses.** The pet repair still failed actor citation validation on two pronoun claims. The saved report records the validator's feedback but does not preserve the rejected citation IDs, so it cannot establish whether Gemini omitted the antecedent or cited a chain the validator rejected. Repair now receives candidate antecedent IDs. Gemini treated competing replica values as a contradiction despite the unverified active configuration, and treated the invoice deadline as uncertain. The updated prompt distinguishes an unresolved active value from a claim that fails under every applicable rule.
+
+Claim alignment did not regress on these cases. All references fit full context, so hybrid retrieval was outside this comparison. The meter false approval and one pet contradiction improved in the withdrawn run. The recovered pet contradiction still missed the strict evidence target.
+
+The replacement attempt recovered both warehouse verdicts. Quick and Semantic finished with 8/72 and 26/72. Deep recorded 39 correct, four request errors and 28 unrun claims before hitting the checkpoint's five-resume limit after Gateway throttling and local contention. The provisional invoice judgment remained uncertain. This incomplete attempt stays local in `.pinocchio/replacement-final-result.json`, and v1.3 is the Lab default.
 
 A separate 44-page synthetic observatory reference exercised real hybrid search. Deep correctly rejected a winter claim citing the amendment on page 44. Four Cloudflare indexing requests and one query used about 3.29 Neurons in total. The successful Gateway judgment cost $0.0004183.
 
