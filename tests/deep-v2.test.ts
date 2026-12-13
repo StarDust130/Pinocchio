@@ -175,6 +175,17 @@ it("keeps a trailing condition attached to a shared list", () => {
   expect(requested.map(({ text }) => text)).toEqual([answer]);
 });
 
+it("keeps competing same-scope values uncertain", () => {
+  const source = "The station reading is 66 dB. The station reading is 76 dB.";
+  const input = { answer: "The station reading is 66 dB.", coverage: "full" as const,
+    evidence: [evidenceRange({ sourceId: "meter", text: source }, 0, source.length)] };
+  const result = summarizeJudgment(input, { claims: [{ ...first, verdict: "supported", evidenceIds: ["e1"] }] }, []);
+  expect(result.claims[0]).toMatchObject({ verdict: "uncertain" });
+  expect(result.claims[0].context?.map(({ quote }) => quote)).toEqual([
+    "The station reading is 66 dB.", "The station reading is 76 dB.",
+  ]);
+});
+
 it("corrects a contradiction when the only applicable rule proves the same elapsed duration", () => {
   const text = "Field permits expire after 72 hours.";
   const input = { answer: "A field permit expires after three days.", coverage: "full" as const,
