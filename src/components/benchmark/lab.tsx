@@ -67,7 +67,11 @@ type Selection = {
 };
 const published = {
   comparison: {
-    label: "Published · All engines",
+    label: "Published · V1 diagnostic refresh",
+    url: "/benchmark-held-out-all-r2.json",
+  },
+  historical: {
+    label: "Published · V1 historical comparison",
     url: "/benchmark-held-out-all.json",
   },
   baseline: {
@@ -213,7 +217,8 @@ function Lab({ clear }: { clear: () => void }) {
         const value: BenchmarkReport = await response.json();
         if (
           !isReport(value) ||
-          (publication !== "comparison" && value.status !== "completed")
+          ((publication === "baseline" || publication === "sample") &&
+            value.status !== "completed")
         )
           throw new Error();
         if (!request.signal.aborted)
