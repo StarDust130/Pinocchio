@@ -320,6 +320,36 @@ export default function Docs() {
               ))}
             </div>
           </section>
+          <section id="lessons">
+            <h2>Lessons learned</h2>
+            <p>
+              Pinocchio began as a small, keyless claim checker. Each engine
+              exposed a different reason an answer can sound grounded while
+              depending on incomplete evidence.
+            </p>
+            <ol className="guide-lessons">
+              <li>
+                <h3>🪵 Keep the source visible</h3>
+                <p>Quick made findings explainable through exact quotations. One sentence can still depend on an exception elsewhere. Evidence keeps its original document, page and offsets so readers can inspect that context.</p>
+              </li>
+              <li>
+                <h3>🧠 Check meaning and scope</h3>
+                <p>Semantic added an on-device model for paraphrases. Similar wording can still describe different people, quantities or obligations, so the surrounding rules and opposing evidence matter.</p>
+              </li>
+              <li>
+                <h3>🔎 Give contrary evidence room</h3>
+                <p>Deep sends short references in full. For longer documents it combines keyword search and embeddings, with room for amendments and exceptions. This bounds inference cost, while a retrieved result still covers only selected passages.</p>
+              </li>
+              <li>
+                <h3>🛡️ Measure the remaining failures</h3>
+                <p>From v1.2 to v1.3, Deep moved from 65 to 66 correct verdicts out of 72. False approvals fell from three to one, but a false contradiction appeared, three citation errors remained and tail latency increased. The labels are provisional and these cases informed development.</p>
+              </li>
+            </ol>
+            <p>Scans, unusual page layouts and incomplete or ambiguous evidence can still require manual review. The saved reports preserve provider errors and the evidence behind each result.</p>
+            <Link href="/benchmark" className="guide-link">
+              Compare the measured runs <ArrowUpRight size={16} />
+            </Link>
+          </section>
           <section id="privacy">
             <h2>Where your data goes</h2>
             <p>

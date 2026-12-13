@@ -10,6 +10,7 @@ import {
   ListChecks,
   ShieldCheck,
   Earth,
+  Lightbulb,
 } from "lucide-react";
 import { Mascot, mascotState, noseScale } from "@/components/notebook/mascot";
 import { verdicts } from "@/components/notebook/result-view";
@@ -22,6 +23,7 @@ const chapters = [
   ["verdicts", "Verdicts & export", ListChecks],
   ["benchmark", "Benchmark Lab", ChartColumn],
   ["examples", "Use cases", Earth],
+  ["lessons", "Lessons learned", Lightbulb],
   ["privacy", "Privacy", ShieldCheck],
 ] as const;
 

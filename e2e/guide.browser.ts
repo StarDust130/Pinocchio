@@ -25,7 +25,7 @@ test("walks through real Quick outcomes and preserves direct guide links", async
     await expect(choice).toHaveAttribute("aria-pressed", "true");
     await expect(demo.getByRole("status")).toContainText(verdict);
   }
-  for (const id of ["quick", "semantic", "deep", "benchmark"]) {
+  for (const id of ["quick", "semantic", "deep", "benchmark", "lessons"]) {
     await page.goto("/docs#" + id);
     await expect(
       page.locator("#" + id + " h3, #" + id + " h2").first(),

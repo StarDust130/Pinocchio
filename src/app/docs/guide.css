@@ -531,6 +531,28 @@
   }
 }
 
+.guide-lessons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-lessons > li {
+  padding: 1.1rem;
+  border: 1px solid currentColor;
+  border-radius: 0.75rem;
+}
+
+.guide-lessons h3 {
+  margin-top: 0;
+}
+
+.guide-lessons p:last-child {
+  margin-bottom: 0;
+}
+
 .guide-use-cases {
   display: grid;
   gap: 10px;
