@@ -9,8 +9,11 @@ export const engineName = (id: string) =>
   engines[id as keyof typeof engines] ?? id;
 export const percent = (value: number | null) =>
   value === null ? "N/A" : `${(value * 100).toFixed(1).replace(/\.0$/u, "")}%`;
-export const milliseconds = (value: number | null) =>
-  value === null ? "N/A" : `${value.toFixed(value < 10 ? 2 : 1)} ms`;
+export const milliseconds = (value: number | null) => {
+  if (value === null) return "N/A";
+  if (value >= 1000) return `${(value / 1000).toFixed(2)} s`;
+  return `${value.toFixed(value < 10 ? 2 : 1)} ms`;
+};
 
 export const outcomes = {
   all: "All tests",
