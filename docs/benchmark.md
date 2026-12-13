@@ -142,3 +142,15 @@ The [default r3 report](../public/benchmark-held-out-all-r3.json) reruns all thr
 | Known Gateway charges | $0.0032966 | $0.0032974 |
 
 Quick and Semantic matched 8 and 26 verdicts respectively, the same as r2. All cases were attempted. R3 retains failed status because three pet citations failed validation. A meter claim still falsely passed. The replica result changed from false support to false contradiction because the conflicting records did not establish the active value. The invoice deadline wording still received uncertainty. Two throttled Gateway attempts had unknown charges, and the checkpoint resumed twice. All cases fit full context, so these runs did not measure hybrid retrieval or use Cloudflare.
+
+### Refined engine smoke checks
+
+Two synthetic references separate from the v1 diagnostic cases were checked locally using real providers. They are engineering probes and do not measure independent accuracy.
+
+| Probe | Observed result | Gateway attempts and known cost |
+| --- | --- | --- |
+| Archive badge and prerequisite | Both paraphrases supported and full-reference Accept in 2.03 s | 1 · $0.0001173 |
+| 75-page ceramics vault PDF, initial check | Hybrid judged the old rule supported. The selected-passage decision was Review. | 1 · $0.0005304 |
+| Same PDF with explicit revision validation | Page 75 reached the judge. The model still omitted it, and validation returned an incomplete Review. The one-judgment probe capped repair. | 1 · $0.0005399 |
+
+Each long-document check used four Cloudflare preparation requests and one query request. The last preparation took 10.75 s and the warm check took 3.91 s. Each recorded roughly 2.84 Neurons across preparation and lookup, with dollar charges unavailable. A separate local rerun matched 8/72 verdicts for Quick and 26/72 for Semantic. The full benchmark ledger had three Gateway attempts left, below the 18 successful initial judgments required for one three-engine rerun. V1.3 remains the default until a comparable new report exists.

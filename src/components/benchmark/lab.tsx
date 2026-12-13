@@ -67,22 +67,22 @@ type Selection = {
 };
 const published = {
   reliability: {
-    label: "Published · V1 reliability diagnostic",
+    label: "🛡️ v1.3 · Reliable (All)",
     url: "/benchmark-held-out-all-r3.json",
   },
   comparison: {
-    label: "Published · V1 diagnostic refresh",
+    label: "🧠 v1.2 · Smarter (All)",
     url: "/benchmark-held-out-all-r2.json",
   },
   historical: {
-    label: "Published · V1 historical comparison",
+    label: "🌱 v1.1 · First Run (All)",
     url: "/benchmark-held-out-all.json",
   },
   baseline: {
-    label: "Published · V1 baseline",
+    label: "🪵 v1.0 · Baseline (Local)",
     url: "/benchmark-wooden-notebook-v1.json",
   },
-  sample: { label: "Deep · 3-case sample", url: "/benchmark-deep-sample.json" },
+  sample: { label: "🔬 Deep · Sample", url: "/benchmark-deep-sample.json" },
 };
 const subscribe = () => () => {};
 const loopback = () => ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -586,7 +586,7 @@ function Lab({ clear }: { clear: () => void }) {
             >
               <option value="quick">⚡ Quick</option>
               <option value="semantic">🧠 Semantic</option>
-              <option value="deep" disabled>🔬 Deep · Coming soon</option>
+              <option value="deep" disabled={!local}>{local ? "🔬 Deep (local cloud)" : "🔬 Deep · Coming soon"}</option>
               <option value="both">🏠 All Local · Quick + Semantic</option>
             </LabSelect>
           </label>
@@ -847,14 +847,13 @@ function Lab({ clear }: { clear: () => void }) {
                 : "Engine comparison"}
             </h2>
             {(!live || origin === "saved") && (
-              <select
+              <LabSelect
                 disabled={!saved && !savedError}
-                className="lab-published"
-                aria-label="Published report"
+                label="Published report"
                 value={publication}
-                onChange={(e) => {
+                onChange={(value) => {
                   setSavedError("");
-                  setPublication(e.target.value as keyof typeof published);
+                  setPublication(value as keyof typeof published);
                   setViewTrack("end-to-end");
                 }}
               >
@@ -863,7 +862,7 @@ function Lab({ clear }: { clear: () => void }) {
                     {item.label}
                   </option>
                 ))}
-              </select>
+              </LabSelect>
             )}
           </div>
           <div className="lab-report-actions">

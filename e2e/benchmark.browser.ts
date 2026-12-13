@@ -127,13 +127,13 @@ test("inspects the saved benchmark, searches gold verdicts and opens an intact m
   );
   await expect(page.locator(".lab-engine")).toHaveCount(3);
   expect((await refresh).ok()).toBe(true);
-  await expect(page.getByLabel("Published report")).toHaveValue("reliability");
+  await expect(page.getByRole("combobox", { name: "Published report" })).toContainText("🛡️ v1.3 · Reliable (All)");
   await expect(page.getByText(/Deep · 3 errors/)).toBeVisible();
-  await page.getByLabel("Published report").selectOption("comparison");
+  await choose(page, "Published report", "🧠 v1.2 · Smarter (All)");
   await expect(page.getByText(/Deep · 3 errors/)).toBeVisible();
-  await page.getByLabel("Published report").selectOption("historical");
+  await choose(page, "Published report", "🌱 v1.1 · First Run (All)");
   await expect(page.getByText(/Deep · 2 errors/)).toBeVisible();
-  await page.getByLabel("Published report").selectOption("baseline");
+  await choose(page, "Published report", "🪵 v1.0 · Baseline (Local)");
   await page.getByRole("button", { name: "Standalone claims" }).click();
   await expect(
     page.getByText("Standalone claims go directly to verification."),
@@ -317,7 +317,7 @@ test("browses a published Deep sample, restores filters and clears the session w
     if (request.url().includes("/api/deep")) requests.push(request.method());
   });
   await page.goto("/benchmark");
-  await page.getByLabel("Published report").selectOption("sample");
+  await choose(page, "Published report", "🔬 Deep · Sample");
   await expect(page.getByLabel("Saved historical measurement")).toContainText(
     "12 gold claims",
   );
