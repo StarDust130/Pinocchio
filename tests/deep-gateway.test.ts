@@ -47,3 +47,11 @@ it("stops during retry backoff on cancellation", async () => {
     clearTimeout(timer);
   }
 });
+
+it("does not retry exhausted quota wrapped in a temporary gateway response", async () => {
+  const fetch = stubGateway(503, "Upstream quota exhausted", "1");
+  await expect(
+    judgeDeep("{}", AbortSignal.timeout(4000)),
+  ).rejects.toMatchObject({ retryAfter: 1, usage: { providerRequests: 1 } });
+  expect(fetch).toHaveBeenCalledOnce();
+});
