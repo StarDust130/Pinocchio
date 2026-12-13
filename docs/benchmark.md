@@ -47,7 +47,7 @@ Zero denominators display N/A. The confusion matrix distinguishes missing predic
 
 ## Run and reproduce
 
-In the web app, open Benchmark to inspect the saved Node baseline without the model. Choose a suite, engine and track to run locally. Select a category or scenario to narrow the run. You can cancel, export the selected report or open a case in Playground. Semantic uses the existing worker and cache and requests consent on a cache miss. **Published report** loads a static measurement. **Run benchmark** starts new inference. Advanced settings control the track, case filters and sample size. The sample takes the first three matching scenarios in fixture order, or fewer if filtered. The v1 held-out sample covers collection, voucher and invoice. It is a repeatable smoke check with limited domain coverage.
+In the web app, open Benchmark to inspect the saved Node diagnostic refresh. The report selector also offers the historical comparison, baseline and Deep sample. Choose a suite, engine and track to run locally. Select a category or scenario to narrow the run. You can cancel, export the selected report or open a case in Playground. Semantic uses the existing worker and cache and requests consent on a cache miss. **Published report** loads a static measurement. **Run benchmark** starts new inference. Advanced settings control the track, case filters and sample size. The sample takes the first three matching scenarios in fixture order, or fewer if filtered. The v1 held-out sample covers collection, voucher and invoice. It is a repeatable smoke check with limited domain coverage.
 
 The current tab keeps its latest local report, settings, checkpoint, search and view in session storage. Leaving aborts active work. Reloading never starts paid work. Resume checks the run identity, exact ordered selection, engine signature, runtime, model, scorer, policy and checkpoint digest before continuing. A fresh run replaces the session report. Export it first to keep another copy. Clear results removes Lab state. Closing a tab normally clears it, but browser session restore may retain data. Storage can be unavailable or full. A failed write leaves only the last successfully saved checkpoint, and in-flight requests can still incur charges.
 
@@ -92,7 +92,7 @@ This is one small synthetic English suite. It does not estimate general producti
 
 ## Adaptive Deep comparison on v1
 
-The default [published comparison](../public/benchmark-held-out-all.json) is one Node run on the same 18 held-out answers. The JSON records the exact hardware, configuration, signature, UTC start, model and predictions. All 72 gold claims remain in each denominator. The labels are provisional.
+The [historical published comparison](../public/benchmark-held-out-all.json) is one Node run on 18 held-out answers. The JSON records the exact hardware, configuration, signature, UTC start, model and predictions. All 72 gold claims remain in each denominator. The labels are provisional.
 
 | Engine | Correct | Scenario bootstrap 95% interval | False approvals | Extra supported spans | Median per answer |
 | --- | --- | --- | --- | --- | --- |
@@ -103,3 +103,25 @@ The default [published comparison](../public/benchmark-held-out-all.json) is one
 The report is incomplete. Deep attempted every answer, but two invalid citations on the pet-sitter case produced errors. Four gold spans were missing and three genuinely uncertain claims received false approvals. Each answer received an operational rejection. The results have not been tuned or rerun to remove these failures.
 
 Two Gateway cooldowns required explicit resumes. Three of 23 Gateway attempts returned rate limits with unknown charges. Recorded charges totaled $0.0033061 for the other attempts with 15,337 reported input tokens and 4,431 output tokens. The synthetic references fit the full-context path, so there were no Cloudflare calls. Active runner time across all three engines was 33.26 seconds. About 2 minutes 40 seconds elapsed including cooldowns and manual resumes. The 10–20 second target was not achieved. The last report retains the earlier failed attempts alongside recovered cases.
+
+## V1 diagnostic refresh
+
+The [new default report](../public/benchmark-held-out-all-r2.json) measures commit `c50bf005f8aa728ad1bfb4c3eb1c07f9959e54a7` on all 18 v1 held-out scenarios and all 72 gold claims, end to end. Prior inspection makes this a diagnostic suite. Both runs used Node v26.13.1 on an AMD Ryzen 5 5500U. The refresh used the hash-checked DeBERTa XSmall Q8 bundle locally and Gemini 2.5 Flash-Lite through Gateway. The report records the engine fingerprint, model revision, policy and per-case results.
+
+| Metric, historical → refresh | Quick | Semantic | Deep |
+| --- | ---: | ---: | ---: |
+| Correct verdicts out of 72 | 5 → 8 | 23 → 26 | 63 → 65 |
+| False approvals on matched claims | 0 → 0 | 0 → 0 | 3 → 3 |
+| Extra supported predictions | 0 → 0 | 1 → 0 | 3 → 0 |
+| Abstentions | 71 → 68 | 51 → 49 | 1 → 2 |
+| Matched gold spans out of 72, as recorded | 72 → 72 | 72 → 72 | 66 → 72 |
+| Extra predicted spans | 1 → 0 | 1 → 0 | 3 → 0 |
+| Extraction F1, as recorded | 99.3% → 100% | 99.3% → 100% | 93.6% → 100% |
+| Correct final evidence out of 53 | 1 → 4 | 15 → 18 | 37 → 40 |
+| Warm p50 / p95 per answer | 0.51 / 8.42 → 0.55 / 9.55 ms | 191 / 316 → 195 / 282 ms | 1.42 / 3.66 → 1.35 / 2.91 s |
+
+Historical Deep extraction excluded rows with failed verification. Four gold spans were missing and two more were lost from the historical extraction count by that scoring convention. The current scorer counts all three extracted spans with invalid citations on the pet-sitter case and marks their verdicts as errors. All engines attempted every scenario. The refresh retains its incomplete status, with zero missing or unrun claims and three Deep citation errors. Deep falsely approved the same three matched claims in both runs, one each in invoice, meter and replica. Deep rejected 17 answers and sent one to review.
+
+Deep used concurrency one, a 32-attempt Gateway cap and zero Cloudflare allowance. The $0.64 reserve was a planning bound. The checkpoint recovered after two Gateway rate limits at their respective retry times. Gateway attempts went from 23 to 21, unknown-charge attempts from three to two, and reported charges from $0.0033061 to $0.0032966. Reported input tokens went from 15,337 to 15,498 and output tokens from 4,431 to 4,367. Both runs made zero Cloudflare requests. The refresh took 35.20 seconds of active runner time and about 143 seconds including cooldowns. Semantic initialization took 2.40 seconds and recorded NLI assessments went from 238 to 226.
+
+Use the full-run command above with `--gateway 32 --cloudflare 0 --max-usd 0.64 --concurrency 1` and fresh output paths to reproduce the refresh policy. Resume the same run from its last checkpoint after any recorded cooldown.
