@@ -3,11 +3,13 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import { cpus } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
 import { cases, suites } from "../src/benchmark/data.ts";
 import { deepBenchmarkEngine, deepBudget } from "../src/benchmark/deep.ts";
 import {
   runBenchmark,
   tracks,
+  type BenchmarkReport,
   type Engine,
   type Track,
 } from "../src/benchmark/runner.ts";
@@ -80,13 +82,16 @@ async function main() {
   const selectedTracks =
     values.track === "both" ? tracks : [values.track as Track];
   const engines: Engine[] = [];
-  let resume;
+  let resume: BenchmarkReport | undefined;
   if (values.resume) {
     const parsed: unknown = JSON.parse(await readFile(values.resume, "utf8"));
     if (!isReport(parsed)) throw new Error("Invalid benchmark checkpoint.");
     resume = parsed;
   }
-  const checkpointPath = values.checkpoint;
+  const checkpointPath = values.checkpoint ?? (values.resume ? values.resume :
+    (values.engine === "deep" || values.engine === "all")
+      ? `${values.out ?? "benchmark"}.${crypto.randomUUID()}.checkpoint.json`
+      : undefined);
   if (checkpointPath && values.out === checkpointPath)
     throw new Error("Choose separate output and checkpoint paths.");
   if (
@@ -191,7 +196,7 @@ async function main() {
       deepBenchmarkEngine(new DeepSession(endpoint), "Node + Gateway", policy),
     );
   }
-  if (checkpointPath)
+  if (checkpointPath && checkpointPath !== values.resume)
     await writeFile(checkpointPath, "", { flag: "wx", mode: 0o600 });
   if (values.out) await writeFile(values.out, "", { flag: "wx", mode: 0o600 });
   async function writeSnapshot(path: string, report: unknown) {
@@ -207,7 +212,8 @@ async function main() {
   const cancel = () => controller.abort();
   process.once("SIGINT", cancel);
   try {
-    const report = await runBenchmark({
+    const version = engineVersion();
+    const run = () => runBenchmark({
       resume,
       checkpoint: checkpointPath
         ? (report) => writeSnapshot(checkpointPath, report)
@@ -217,12 +223,23 @@ async function main() {
       tracks: selectedTracks,
       signal: controller.signal,
       environment: {
-        engineVersion: engineVersion(),
+        engineVersion: version,
         runtime: `Node ${process.version} · ${process.platform}/${process.arch} · CPU`,
         hardware: `${cpus()[0]?.model ?? "Unknown CPU"} · ${cpus().length} logical cores`,
       },
     });
-    if (checkpointPath) await writeSnapshot(checkpointPath, report);
+    let report;
+    for (;;) {
+      const wait = (resume?.pauseUntil ?? 0) - Date.now();
+      if (wait > 0) {
+        console.error(`Deep cooldown. Checkpoint saved. Resuming after ${Math.ceil(wait / 1000)}s.`);
+        await delay(wait + 1000, undefined, { signal: controller.signal });
+      }
+      report = await run();
+      if (checkpointPath) await writeSnapshot(checkpointPath, report);
+      if (controller.signal.aborted || !report.pauseUntil || report.status === "completed") break;
+      resume = report;
+    }
     if (values.out) await writeSnapshot(values.out, report);
     else console.log(JSON.stringify(report));
     if (report.status !== "completed")
