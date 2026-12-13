@@ -81,6 +81,7 @@ Deep selects full-context judgment for small inputs and hybrid search for larger
 - ✅ Give contextual Accept, Reject or Review required explanations derived from the final findings. A validated contradiction can justify rejection even with selected passages.
 - ✅ Require cloud consent, keep credentials server-side, bound requests and time, and report available model usage. Hosted Playground inference requires explicit server opt-in; live Deep benchmarks stay local. The three-per-day browser counter is best effort, and server limits are not a global spending cap.
 - ✅ Verify all three example artifacts, run the three live example checks and check unfamiliar 3-page and 100-page synthetic PDFs. The 100-page example left one elapsed-time claim unresolved.
+- On 13 December 2026, the [engine follow-up](engine-pass.md) verified the elapsed-time claim and distant restriction using keyword search on extracted page text. Independent accuracy remains unmeasured.
 
 **Hosted Playground evaluation is available behind an explicit server opt-in.** Independent human-reviewed accuracy, durable abuse protection and global spending limits remain pending. The three-per-day browser counter is best effort and does not replace them. A single Academy comparison gave no accuracy gain over Flash-Lite plus repair. Secondary models stay outside the runtime path.
 
