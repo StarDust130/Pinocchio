@@ -66,6 +66,8 @@ export function DeepConsent({
             Vercel AI Gateway. For small references, Gemini receives the full
             extracted text. Hybrid search sends document chunks and answer-derived
             queries to Cloudflare Workers AI.
+            Hosted Deep allows three evaluation attempts per browser each UTC
+            day.
           </Dialog.Description>
           <RememberDocuments checked={remember} onChange={setRemember} />
           <div className="semantic-dialog-actions">
