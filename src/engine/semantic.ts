@@ -16,7 +16,7 @@ export type ScorePair = (
   hypothesis: string,
 ) => Promise<NliScores | null>;
 
-const maxCandidates = 4;
+const maxCandidates = 6;
 const maxPairs = 24;
 // An initial operating point, subject to validation on different policy documents.
 const decisive = 0.95;
@@ -371,8 +371,15 @@ export async function evaluateSemantic(
         evidence: distinct.slice(0, 1).map(({ passage }) => passage.evidence),
       };
     }
-    const limit = Math.min(maxCandidates, remaining);
-    const selected = distinct.slice(0, limit);
+    const claimsLeft = Math.max(1, claims.length - results.length);
+    const claimBudget = Math.min(8, Math.max(2, Math.floor(remaining / claimsLeft)));
+    const counter = distinct.find(({ passage }) =>
+      /\b(?:unless|except|only|not|never|cannot|must|required|at least|at most)\b/iu.test(passage.body),
+    );
+    const selected = [
+      ...distinct.slice(0, Math.min(maxCandidates - (counter ? 1 : 0), claimBudget)),
+      ...(counter && !distinct.slice(0, claimBudget).includes(counter) ? [counter] : []),
+    ].slice(0, Math.min(maxCandidates, remaining));
     if (!selected.length) {
       return uncertain(
         "Checking the relevant passages would exceed the local model’s work limit.",
