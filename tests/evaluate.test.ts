@@ -2,6 +2,14 @@ import { describe, expect, it } from "vitest";
 import { evaluate } from "../src/engine/index.ts";
 import examples from "../datasets/examples.json";
 describe("Quick evaluation", () => {
+  it("proves ordinary containment and provision claims", () => {
+    const result = evaluate({
+      mode: "quick",
+      reference: "The emergency kit contains a compass. The guide offers a map.",
+      answer: "The emergency kit contains a compass. The guide offers a map.",
+    });
+    expect(result.claims.map(({ verdict }) => verdict)).toEqual(["supported", "supported"]);
+  });
   for (const example of examples) {
     it(example.id, () => {
       const result = evaluate(example);
