@@ -340,7 +340,7 @@ export default function Docs() {
               </li>
               <li>
                 <h3>🛡️ Measure the remaining failures</h3>
-                <p>v1.4 had zero false approvals, down from one. Correct verdicts fell from 66 to 65 of 72, and evidence matches from 41 to 38 of 53. Two citation errors and one false contradiction remain.</p>
+                <p>We withdrew the run after accuracy and evidence matches fell. The replacement recovered two opening-time verdicts by keeping locations separate. It hit the resume limit, so v1.3 is the default.</p>
               </li>
               <li>
                 <h3>⏱️ Resume after provider cooldowns</h3>
