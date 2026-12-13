@@ -48,6 +48,9 @@ export type ClaimRow = {
   gold: GoldClaim;
   actual?: ClaimResult;
   outcome: Outcome | "predicted";
+  extracted?: boolean;
+  retrievalPath?: "full" | "retrieved" | "nli";
+  contextCorrect?: boolean;
   retrieved?: boolean;
   finalEvidence?: boolean;
   evidenceIntegrity?: "exact" | "alternative" | "invalid" | "unadjudicated";
@@ -143,7 +146,8 @@ export function claimRow(
   actual?: ClaimResult,
   absent: Outcome = "missing",
   retrieved?: DeepResult["retrieval"]["ranges"],
-  proofSets: readonly (readonly Evidence[])[] = [gold.evidence],
+  alternatives?: readonly (readonly Evidence[])[],
+  coverage?: DeepResult["coverage"],
 ): ClaimRow {
   const technicalFailure =
     actual?.verifiedBy === "judge" &&
@@ -153,38 +157,92 @@ export function claimRow(
     absent = "error";
     actual = undefined;
   }
+  const proofSets = alternatives
+    ? [gold.evidence, ...alternatives.filter((set) => set.length)]
+    : [gold.evidence];
   const assessed =
-    actual?.verifiedBy === "nli" ? actual.assessments : undefined;
-  const validProof = proofSets.some((proof) =>
-    proof.length > 0 &&
-    proof.every((entry) => actual?.evidence.some((item) => covers([item], entry))),
+    actual?.verifiedBy === "nli"
+      ? actual.assessments.flatMap((item) => item.evidence)
+      : undefined;
+  const ranges = retrieved ?? assessed;
+  const quotes =
+    actual?.verifiedBy === "judge" && actual.verdict === "uncertain"
+      ? (actual.context ?? [])
+      : (actual?.evidence ?? []);
+  const matches = (item: Evidence, entry: Evidence) =>
+    covers([item], entry) &&
+    (!alternatives || (item.start === entry.start && item.end === entry.end));
+  const index = proofSets.findIndex(
+    (set) =>
+      set.length > 0 &&
+      set.every((entry) => quotes.some((item) => matches(item, entry))) &&
+      quotes.every((item) => set.some((entry) => matches(item, entry))),
   );
-  const exactProof = proofSets[0]?.length > 0 &&
-    proofSets[0].every((entry) => actual?.evidence.some((item) => covers([item], entry))) &&
-    actual?.evidence.every((item) => proofSets[0].some((entry) => covers([item], entry)));
+  const unfamiliar = quotes.some(
+    (item) =>
+      !proofSets.some((set) => set.some((entry) => matches(item, entry))),
+  );
+  const correct = actual?.verdict === gold.verdict && index >= 0;
+  const hasProof = gold.evidence.length > 0;
   return {
     gold,
     actual,
+    extracted: !!actual || !!technicalFailure,
     outcome: actual ? "predicted" : absent,
+    retrievalPath: coverage ?? (assessed ? "nli" : undefined),
     retrieved:
-      retrieved && gold.evidence.length
-        ? gold.evidence.every((entry) => covers(retrieved, entry))
-        : gold.evidence.length && assessed?.length
-          ? gold.evidence.every((entry) =>
-              covers(
-                assessed.flatMap(({ evidence }) => evidence),
-                entry,
-              ),
-            )
-          : undefined,
-    finalEvidence: gold.evidence.length ? actual?.verdict === gold.verdict && validProof : undefined,
-    evidenceIntegrity: !actual || !gold.evidence.length ? undefined :
-      actual.evidence.some((item) => !proofSets.some((proof) => proof.some((entry) => covers([item], entry))))
-        ? "unadjudicated" : exactProof ? "exact" : validProof ? "alternative" : "invalid",
+      ranges && hasProof
+        ? proofSets.some(
+            (set) =>
+              set.length > 0 && set.every((entry) => covers(ranges, entry)),
+          )
+        : undefined,
+    contextCorrect:
+      gold.verdict === "uncertain" && hasProof ? correct : undefined,
+    finalEvidence:
+      !hasProof ||
+      (alternatives && (gold.verdict === "uncertain" || unfamiliar))
+        ? undefined
+        : correct,
+    evidenceIntegrity:
+      !actual || !hasProof
+        ? undefined
+        : unfamiliar
+          ? "unadjudicated"
+          : index === 0
+            ? "exact"
+            : index > 0
+              ? "alternative"
+              : "invalid",
   };
 }
 
 const ratio = (n: number, d: number) => (d ? n / d : null);
+
+function answerAcceptance(cases: readonly CaseRun[]) {
+  // Local engines expose claim verdicts only. Use all-supported as a proxy.
+  const accepted = cases.filter((item) => {
+    const last = item.deepChecks?.at(-1);
+    if (last) return last.decision === "accept";
+    const predictions = [
+      ...item.claims.flatMap((row) => row.actual ?? []),
+      ...item.extra,
+    ];
+    return (
+      predictions.length &&
+      predictions.every((claim) => claim.verdict === "supported")
+    );
+  });
+  return {
+    accepted: accepted.length,
+    falseAccepts: accepted.filter((item) =>
+      item.claims.some((row) => row.gold.verdict !== "supported"),
+    ).length,
+    incompleteAccepts: accepted.filter((item) =>
+      item.claims.some((row) => !row.actual),
+    ).length,
+  };
+}
 
 export function summarize(cases: readonly CaseRun[], track: Track) {
   const rows = cases.flatMap(({ claims }) => claims);
@@ -209,7 +267,8 @@ export function summarize(cases: readonly CaseRun[], track: Track) {
     rows.filter(predicate).length;
   const correct = count(({ actual, gold }) => actual?.verdict === gold.verdict);
   const extra = cases.reduce((sum, item) => sum + item.extra.length, 0);
-  const matched = count(({ actual }) => !!actual);
+  const matched = count(({ actual, extracted }) => extracted ?? !!actual);
+  const verified = count(({ actual }) => !!actual);
   const supported = count(({ gold }) => gold.verdict === "supported");
   const contradicted = count(({ gold }) => gold.verdict === "contradicted");
   const uncertain = count(({ gold }) => gold.verdict === "uncertain");
@@ -315,7 +374,7 @@ export function summarize(cases: readonly CaseRun[], track: Track) {
       contradicted,
     ),
     missedContradictions: contradicted - confusion.contradicted.contradicted,
-    coverage: ratio(matched - abstentions, total),
+    coverage: ratio(verified - abstentions, total),
     abstention: ratio(abstentions, total),
     correctUncertainty: confusion.uncertain.uncertain,
     unnecessaryAbstention: abstentions - confusion.uncertain.uncertain,
@@ -337,6 +396,67 @@ export function summarize(cases: readonly CaseRun[], track: Track) {
             f1: ratio(2 * matched, matched + extra + total),
           }
         : null,
+    // Preserve the exact metric shape when replaying pre-instrumentation reports.
+    ...(rows.some((row) => row.extracted !== undefined)
+      ? {
+          assessedPairs: [
+            ...rows.map((row) => row.actual),
+            ...cases.flatMap((item) => item.extra),
+          ].reduce(
+            (sum, actual) =>
+              sum +
+              (actual?.verifiedBy === "nli" ? actual.assessments.length : 0),
+            0,
+          ),
+          answerAcceptance:
+            track === "end-to-end" ? answerAcceptance(cases) : undefined,
+          perClass: Object.fromEntries(
+            verdicts.map((label) => {
+              const hits = confusion[label][label];
+              const predicted =
+                count((row) => row.actual?.verdict === label) +
+                cases
+                  .flatMap((item) => item.extra)
+                  .filter((claim) => claim.verdict === label).length;
+              return [
+                label,
+                {
+                  precision: ratio(hits, predicted),
+                  recall: ratio(
+                    hits,
+                    count((row) => row.gold.verdict === label),
+                  ),
+                },
+              ];
+            }),
+          ),
+          unadjudicated: count(
+            (row) => row.evidenceIntegrity === "unadjudicated",
+          ),
+          uncertaintyContextRecall: ratio(
+            count((row) => row.contextCorrect === true),
+            count((row) => row.contextCorrect !== undefined),
+          ),
+          retrievalByPath: Object.fromEntries(
+            ["full", "retrieved", "nli"].map((path) => {
+              const observed = rows.filter(
+                (row) =>
+                  row.retrievalPath === path && row.retrieved !== undefined,
+              );
+              return [
+                path,
+                {
+                  total: observed.length,
+                  recall: ratio(
+                    observed.filter((row) => row.retrieved).length,
+                    observed.length,
+                  ),
+                },
+              ];
+            }),
+          ),
+        }
+      : {}),
     retrievalTotal,
     retrievalRecall: ratio(
       count(({ retrieved }) => retrieved === true),
@@ -359,7 +479,9 @@ function emptyCase(item: BenchmarkCase, outcome: Outcome = "not-run"): CaseRun {
   return {
     id: item.id,
     categories: item.categories,
-    claims: item.claims.map((gold) => claimRow(gold, undefined, outcome, undefined, gold.proofSets)),
+    claims: item.claims.map((gold) =>
+      claimRow(gold, undefined, outcome, undefined, gold.proofSets),
+    ),
     extra: [],
     unresolved: 0,
     samplesMs: [],
@@ -407,7 +529,9 @@ function validatePrediction(
           ...claim.evidence,
           ...claim.assessments.flatMap((item) => item.evidence),
         ]
-      : claim.evidence;
+      : claim.verifiedBy === "judge"
+        ? [...claim.evidence, ...(claim.context ?? [])]
+        : claim.evidence;
   if (
     !verdicts.includes(claim.verdict) ||
     !validSlice(answer, claim, claim.text) ||
@@ -496,6 +620,10 @@ export async function runBenchmark(options: {
 }): Promise<BenchmarkReport> {
   const { cases, engines, tracks, environment, progress, resume } = options;
   validateCases(cases);
+  const proofs = (gold: GoldClaim) =>
+    options.scoringVersion === "adjudicated-v2"
+      ? (gold.proofSets ?? [])
+      : undefined;
   if (
     !cases.length ||
     !engines.length ||
@@ -691,7 +819,8 @@ export async function runBenchmark(options: {
                     actual,
                     "missing",
                     retrieved,
-                    item.claims[j].proofSets,
+                    proofs(item.claims[j]),
+                    deep?.coverage,
                   );
                 } else {
                   const { matched, extra } = matchClaims(
@@ -700,7 +829,14 @@ export async function runBenchmark(options: {
                     claims,
                   );
                   result.claims = item.claims.map((gold) =>
-                    claimRow(gold, matched.get(gold.id), "missing", retrieved, gold.proofSets),
+                    claimRow(
+                      gold,
+                      matched.get(gold.id),
+                      "missing",
+                      retrieved,
+                      proofs(gold),
+                      deep?.coverage,
+                    ),
                   );
                   result.extra = extra;
                   result.unresolved = claims.filter(
