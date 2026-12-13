@@ -114,3 +114,13 @@ it("aborts an in-flight request and skips further attempts", async () => {
   await expect(result).rejects.toMatchObject({ name: "TimeoutError" });
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it("stops on an unclassified throttle without a retry window", async () => {
+  configured();
+  const fetch = vi.fn(async () => new Response(null, { status: 429 }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(
+    embedCloudflare(["document"], new AbortController().signal),
+  ).rejects.toMatchObject({ kind: "rate" });
+  expect(fetch).toHaveBeenCalledOnce();
+});
