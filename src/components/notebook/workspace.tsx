@@ -233,7 +233,6 @@ export function Workspace({
   const [deepConsent, setDeepConsent] = useState<
     "welcome" | "evaluate" | "evaluate-keyword" | "review"
   >();
-  const [deepDismissed, setDeepDismissed] = useState(false);
   const deepSeed = useRef<AbortController | true | null>(null);
   const [cloudAllowed, setCloudAllowed] = useState(false);
   const [deepState, setDeepState] = useState<DeepAvailability>("checking");
@@ -419,7 +418,6 @@ export function Workspace({
       setCloudAllowed(allowed);
       if (!allowed && mode === "deep") {
         cancel();
-        setDeepDismissed(false);
       }
     }
     if (event.key === null || event.key === deepPersistencePreference) {
@@ -462,7 +460,7 @@ export function Workspace({
           localStorage.getItem(deepPersistencePreference) === "true",
         );
       } catch {}
-      if (!allowed && !deepDismissed) setDeepConsent("welcome");
+      if (!allowed) setDeepConsent("welcome");
       const deep = notebooks.deep;
       if (
         !deepSeed.current &&
@@ -1115,7 +1113,6 @@ export function Workspace({
               onRevoke={() => {
                 cancel();
                 saveCloudConsent(false);
-                setDeepDismissed(false);
                 update({ notice: "Cloud consent revoked." });
               }}
             />
@@ -1127,12 +1124,11 @@ export function Workspace({
         <DeepConsent
           persistent={persistent}
           onCancel={() => {
-            setDeepDismissed(true);
-            setDeepConsent(undefined);
+            if (!readCloudConsent()) changeMode("quick");
+            else setDeepConsent(undefined);
           }}
           onConfirm={(remember) => {
             rememberDocuments(remember);
-            setDeepDismissed(false);
             saveCloudConsent(true);
             setDeepConsent(undefined);
             if (deepConsent === "evaluate" || deepConsent === "evaluate-keyword")
