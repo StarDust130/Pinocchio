@@ -5,6 +5,7 @@ import { nliScorer } from "./nli-score.ts";
 import type { SemanticRequest, SemanticResponse } from "./semantic-client.ts";
 
 let score: ScorePair | undefined;
+let loading: Promise<ScorePair> | undefined;
 function send(response: SemanticResponse) {
   self.postMessage(response);
 }
@@ -114,7 +115,8 @@ self.addEventListener(
   async ({ data }: MessageEvent<SemanticRequest>) => {
     try {
       if (data.type === "load") {
-        score ??= await load(data.cacheOnly ?? false);
+        loading ??= load(data.cacheOnly ?? false);
+        score = await loading;
         send({ type: "ready" });
       } else {
         if (!score) throw new Error("Model unavailable.");
