@@ -167,19 +167,21 @@ Benchmark Lab separates **answer groundedness** (does the document support this 
 
 The default **✨ v1.4 · Refined** diagnostic evaluated 18 scenarios and 72 claims on all three engines. Quick matched **8/72**, Semantic **26/72**, and Deep **67/72**. Deep recorded **zero false approvals** and **two citation-validation errors**, so the report retains a failed status. These provisional, AI-authored cases informed development and do not establish independent or production accuracy. [Inspect the measured report](public/benchmark-held-out-all-r4.json) · [Read the analysis](docs/benchmark.md)
 
-The v1 dataset contains **30 synthetic scenarios and 120 gold claims**, split into development, validation and held-out families. The historical comparison below uses 18 held-out scenarios and 72 claims, evaluated end-to-end on Node.js on a Ryzen 5 5500U laptop.
+The v1 dataset contains **30 synthetic scenarios and 120 gold claims**, split into development, validation and held-out families. The latest published comparison below uses 18 held-out scenarios and 72 claims, evaluated end-to-end on Node.js on a Ryzen 5 5500U laptop.
 
-| Historical v1 measurement | ⚡ Quick | 🧠 Semantic | 🔬 Deep |
+| **✨ v1.4 · Refined (All)** | **⚡ Quick** | **🧠 Semantic** | **🔬 Deep** |
 | :--- | ---: | ---: | ---: |
-| Verdict accuracy | 6.9% (5/72) | 31.9% (23/72) | 87.5% (63/72) |
-| Contradiction recall | 0% | 44.4% | 100% |
-| False approvals (matched gold claims) | 0 | 0 | 3 |
-| Median check time | 0.51 ms | 191 ms | 1.42 s |
-| P95 check time | 8.42 ms | 316 ms | 3.66 s |
+| Verdict accuracy | 11.1% (8/72) | 36.1% (26/72) | 93.1% (67/72) |
+| Contradiction recall | 0% | 44.4% | 88.9% |
+| False approvals (matched gold claims) | 0 | 0 | 0 |
+| Technical errors | 0 | 0 | 2 |
+| Evidence correctness (53 checks) | 7.5% | 34.0% | 75.5% |
+| Median check time | 0.82 ms | 199.73 ms | 1.38 s |
+| P95 check time | 9.60 ms | 375.35 ms | 2.71 s |
 
-These are **recorded historical results**, not estimates of current or production accuracy. The labels are AI-authored and provisional. The Deep run was incomplete: four missing claims, two validation errors and three incorrect approvals account for its nine missed verdicts. Local engines often abstained; low accuracy is not the same as a high false-approval rate. Setup time and cooldowns are not included in per-check latency.
+These are **recorded v1.4 results**, not estimates of production accuracy. The labels are AI-authored and provisional. Deep completed all 72 claims, with two citation-validation errors and five incorrect verdicts; its false-approval count was zero. Local engines often abstained; low accuracy is not the same as a high false-approval rate. Setup time and cooldowns are not included in per-check latency. Earlier baseline measurements remain in the [historical report](public/benchmark-held-out-all.json).
 
-Deep reported **$0.0033061 in known Gateway charges** across 23 attempts, with three rate-limited attempts of unknown cost. The references fit full context, so no Cloudflare embeddings were required. The active three-engine run took about 33 seconds, with roughly 160 seconds elapsed including cooldowns and manual resumes. Provider limits can affect speed.
+Deep reported **$0.00362224 in known Gateway charges** across 24 Gateway requests, with two attempts of unknown cost. The references fit full context, so no Cloudflare embeddings were required. The active three-engine run took about 40 seconds, including provider cooldown handling. Provider limits can affect speed.
 
 The Lab records extraction quality, precision, recall, abstention, evidence correctness, confusion matrices, scenario-level uncertainty intervals, latency and available provider usage. It supports separate atomic and end-to-end tracks, session checkpoints and JSON export. Missing and failed claims remain in the denominator.
 
