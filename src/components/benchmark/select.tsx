@@ -16,8 +16,8 @@ export function LabSelect({
   children: ReactNode;
 }) {
   const items = Children.toArray(children).flatMap((child) =>
-    isValidElement<{ value: string; children: string }>(child)
-      ? [{ value: child.props.value, label: child.props.children }]
+    isValidElement<{ value: string; children: string; disabled?: boolean }>(child)
+      ? [{ value: child.props.value, label: child.props.children, disabled: child.props.disabled }]
       : [],
   );
   return (
@@ -47,6 +47,7 @@ export function LabSelect({
                 <Select.Item
                   key={item.value}
                   value={item.value}
+                  disabled={item.disabled}
                   className="lab-select-item"
                 >
                   <Select.ItemText>{item.label}</Select.ItemText>
