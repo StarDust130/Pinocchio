@@ -11,6 +11,21 @@ import { evaluate } from "../src/engine/evaluate";
 const environment = { runtime: "unit", engineVersion: "1" };
 
 describe("checkpointed measurement", () => {
+  it("resumes an interrupted measurement more than five times under the same identity", async () => {
+    const options = {
+      cases: cases.slice(0, 1),
+      tracks: ["end-to-end"] as const,
+      environment,
+      engines: [{ id: "quick", check: (input: Parameters<typeof evaluate>[0]) => evaluate(input).claims }],
+    };
+    const signal = AbortSignal.abort();
+    let report = await runBenchmark({ ...options, signal });
+    const { runId } = report;
+    for (let i = 0; i < 7; i++)
+      report = await runBenchmark({ ...options, resume: report, signal });
+    report = await runBenchmark({ ...options, resume: report });
+    expect(report).toMatchObject({ runId, status: "completed", attempts: 9 });
+  });
   it("retains atomic work on cancel, rejects changed selections and never repeats finished units", async () => {
     const controller = new AbortController();
     let partial: BenchmarkReport | undefined;
