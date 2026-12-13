@@ -51,21 +51,18 @@ import { isReport } from "@/benchmark/insights";
 import { BenchmarkResults } from "./results";
 
 type Budget = ReturnType<typeof deepBudget>;
-type Quota = {
-  sample: number;
-  full: number;
-  gateway: number;
-  cloudflare: number;
-};
 type Selection = {
   cases: BenchmarkCase[];
   mode: string;
   track: Track;
   budget?: Budget;
-  quota?: Quota;
   resume?: BenchmarkReport;
 };
 const published = {
+  refined: {
+    label: "✨ v1.4 · Refined (All)",
+    url: "/benchmark-held-out-all-r4.json",
+  },
   reliability: {
     label: "🛡️ v1.3 · Reliable (All)",
     url: "/benchmark-held-out-all-r3.json",
@@ -105,7 +102,7 @@ function Lab({ clear }: { clear: () => void }) {
   const local = useSyncExternalStore(subscribe, loopback, () => false);
   const [publication, setPublication] = usePreference<keyof typeof published>(
     "publication",
-    "reliability",
+    "refined",
     Object.keys(published),
   );
   const [suite, setSuite] = usePreference<string>("suite", "held-out", [
@@ -443,22 +440,8 @@ function Lab({ clear }: { clear: () => void }) {
           throw new Error(
             "Deep requires an enabled local development server and Gateway credentials.",
           );
-        if (!status.quota)
-          throw new Error("The local quota ledger is unavailable.");
-        const quota: Quota = status.quota;
-        if (
-          !resume?.runs.find((r) => r.engine === "deep")?.setupMs &&
-          !(budget.sample ? quota.sample : quota.full)
-        )
-          throw new Error(
-            "No starts left for this run size. Daily allowances reset at midnight UTC.",
-          );
-        if (!quota.gateway || (budget.cloudflare && !quota.cloudflare))
-          throw new Error(
-            "Provider allowance exhausted. Check the local server and daily quota.",
-          );
         if (controller.current === request && !request.signal.aborted)
-          setPending({ ...config, budget, quota });
+          setPending({ ...config, budget });
       } catch (e) {
         if (controller.current === request && !request.signal.aborted)
           setError(
@@ -956,8 +939,7 @@ function Lab({ clear }: { clear: () => void }) {
       </section>
       {pending &&
         usesCloud(pending.mode) &&
-        pending.budget &&
-        pending.quota && (
+        pending.budget && (
           <Dialog.Root
             open
             onOpenChange={(open) => {
@@ -985,12 +967,6 @@ function Lab({ clear }: { clear: () => void }) {
                   Gateway and {pending.budget.cloudflare} Cloudflare requests.
                   Estimated reserve ${pending.budget.maxUsd.toFixed(2)}. Actual
                   charges can differ.
-                </p>
-                <p>
-                  Remaining · {pending.quota.full} full starts,{" "}
-                  {pending.quota.sample} samples, {pending.quota.gateway}{" "}
-                  Gateway and {pending.quota.cloudflare} Cloudflare attempts.
-                  Daily limits reset at midnight UTC. Process limits also apply.
                 </p>
                 {pending.mode === "all" && (
                   <p>
