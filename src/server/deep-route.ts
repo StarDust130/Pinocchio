@@ -270,7 +270,7 @@ export async function deepPost(request: Request) {
       ? prepareChunks(data.sources, false).map((chunk) => chunk.evidence)
       : data.evidence;
     const judgeInput = {
-      answer: data.answer, atomic: data.atomic, evidence, targets: data.targets,
+      answer: data.answer, atomic: data.atomic, evidence, targets: data.targets, feedback: data.feedback,
       coverage: data.operation === "full" && !data.partialReference ? "full" as const : "retrieved" as const,
     };
     if (!requested.length || !evidence.length) {

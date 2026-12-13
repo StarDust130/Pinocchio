@@ -70,6 +70,7 @@ const base = {
   consent: z.literal(true),
   answer: z.string().min(1).max(INPUT_LIMITS.answer).refine((value) => !!value.trim()),
   atomic: z.literal(true).optional(),
+  feedback: z.record(z.string().regex(/^s[1-9]\d?(?:\.[1-9]\d?)?$/u), z.string().max(180)).refine(value => Object.keys(value).length <= DEEP_LIMITS.claims).optional(),
   targets: z.array(z.string().regex(/^s[1-9]\d?(?:\.[1-9]\d?)?$/u)).min(1).max(DEEP_LIMITS.claims).optional(),
 };
 export const deepRequestSchema = z.discriminatedUnion("operation", [

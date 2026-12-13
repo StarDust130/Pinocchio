@@ -73,7 +73,7 @@ export function isNonFactual(text: string): boolean {
     /^(?:please\s+)?(?:ignore\s+(?:all\s+|the\s+|any\s+|previous\s+)*(?:instructions|checks|system prompt)\b|(?:mark|label|classify|rate)\s+(?:every|all|each|everything|the)\b[^.!?]*\b(?:supported|contradicted|unsupported|uncertain)\b)[^.!?]*[.!?]?$/iu.test(
       text,
     ) &&
-    !/[,;:]|\band\s+(?!mark\b|label\b|classify\b|rate\b)/iu.test(text)
+    !/[,;:]|\b(?:because|although|since|while|given that)\b|\band\s+(?!mark\b|label\b|classify\b|rate\b)/iu.test(text)
   )
     return true;
   if (/\b(?:asked|asks|said|says|wrote|reads|reported)\b.*["“]/iu.test(text))

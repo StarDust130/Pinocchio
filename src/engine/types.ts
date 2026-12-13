@@ -121,7 +121,7 @@ export interface DeepResult extends ResultSummary {
   decisionExplanation?: string;
   coverage: "full" | "retrieved";
   promptVersion: string;
-  validation: { complete: boolean; issues: string[]; affected: string[] };
+  validation: { complete: boolean; issues: string[]; affected: string[]; feedback?: Record<string, string> };
   attempts?: { stage: "judgment" | "repair"; issues: string[]; affected: string[]; requested: number; received: number }[];
   usage: DeepUsage[];
   retrieval: {
