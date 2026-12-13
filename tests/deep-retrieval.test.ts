@@ -102,3 +102,15 @@ describe("Deep document retrieval", () => {
     await expect(loadExample(example, AbortSignal.timeout(1_000))).rejects.toThrow(/do not match/u);
   });
 });
+
+it("reserves a distant amendment with only one shared topic term", () => {
+  const sources = Array.from({ length: 100 }, (_, i) => ({
+    sourceId: "studio",
+    page: i + 1,
+    text: i === 99
+      ? "Trainees are excluded. This amendment supersedes every earlier facility access rule."
+      : "Trainees may enter the studio. " + "General building guidance applies. ".repeat(25),
+  }));
+  const indexes = [{ chunks: prepareChunks(sources) }];
+  expect(rankEvidence(indexes, ["Trainees may enter the studio."]).some(({ page }) => page === 100)).toBe(true);
+});

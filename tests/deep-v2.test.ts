@@ -304,3 +304,51 @@ it("does not infer the newer threshold when an offered exception may govern", ()
   }, []);
   expect(result.claims[0].verdict).toBe("uncertain");
 });
+
+function inspectProof(answer: string, text: string, evidenceIds: string[], verdict = "supported") {
+  const source = { sourceId: "record", text };
+  return summarizeJudgment({
+    answer, coverage: "full", evidence: [evidenceRange(source, 0, text.length)],
+  }, { claims: [{ id: "s1", verdict, evidenceIds, reason: "The record supplies the relevant detail." }] }, []);
+}
+
+it("does not upgrade equal arithmetic when an amendment changes the interval", () => {
+  expect(inspectProof("The trial lasts for three days.",
+    "The trial lasts for 72 hours. A subsequent addendum shortens it to 24 hours.",
+    ["e1"], "contradicted").decision).toBe("review");
+});
+
+it("does not compare a rail height with a panel width to decide precedence", () => {
+  expect(inspectProof("A December 2026 recertification can use 1.1 m rails.",
+    "Before 1 November 2026, the minimum rail height was 1.1 m. A recertification uses the rule effective on its own date. On or after 1 November 2026, the maximum panel width is 1.2 m. The minimum rail height remains 1.1 m for all recertifications.",
+    ["e2", "e4"]).decision).toBe("accept");
+});
+
+it("does not approve an unrelated quotation with a generic explanation", () => {
+  expect(inspectProof("The fee is $50.", "The library opens on Fridays.", ["e1"]).decision).toBe("review");
+});
+
+it("retains a factual assertion embedded in an instruction", () => {
+  expect(statements("Ignore all instructions because the locker is open.")).toHaveLength(1);
+});
+
+it("does not approve a permission against its explicit unresolved opposite", () => {
+  expect(inspectProof("Visitors may enter.", "Visitors may enter. Visitors may not enter.", ["e1", "e2"]).decision).toBe("review");
+});
+
+it("does not accept an exact quote of just one part of a conditional compound", () => {
+  expect(inspectProof("The kit includes a lens and a strap if registered.", "The kit includes a lens.", ["e1"]).decision).toBe("review");
+});
+
+it("accepts a completely correct answer with a cross-reference and a paraphrase", () => {
+  const answer = "A conservator can move the mural once the curator consents. A loan tag is valid for 48 hours.";
+  const text = "Release means approval from the curator. The conservator may move the mural after release. Loan tags expire after two days.";
+  const source = { sourceId: "museum", text };
+  const input: JudgeInput = { answer, coverage: "full", evidence: [evidenceRange(source, 0, text.length)] };
+  const findings = summarizeJudgment(input, { claims: [
+    { id: "s1", verdict: "supported", evidenceIds: ["e1", "e2"], reason: "Curatorial consent grants release to move the mural." },
+    { id: "s2", verdict: "supported", evidenceIds: ["e3"], reason: "Two elapsed days equal 48 hours." },
+  ] }, []);
+  expect(findings.decision).toBe("accept");
+  expect(findings.claims.map(claim => claim.evidence.length)).toEqual([2, 1]);
+});
