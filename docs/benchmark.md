@@ -106,7 +106,7 @@ Two Gateway cooldowns required explicit resumes. Three of 23 Gateway attempts re
 
 ## V1 diagnostic refresh
 
-The [new default report](../public/benchmark-held-out-all-r2.json) measures commit `c50bf005f8aa728ad1bfb4c3eb1c07f9959e54a7` on all 18 v1 held-out scenarios and all 72 gold claims, end to end. Prior inspection makes this a diagnostic suite. Both runs used Node v26.13.1 on an AMD Ryzen 5 5500U. The refresh used the hash-checked DeBERTa XSmall Q8 bundle locally and Gemini 2.5 Flash-Lite through Gateway. The report records the engine fingerprint, model revision, policy and per-case results.
+The [r2 report](../public/benchmark-held-out-all-r2.json) measures commit `c50bf005f8aa728ad1bfb4c3eb1c07f9959e54a7` on all 18 v1 held-out scenarios and all 72 gold claims, end to end. Prior inspection makes this a diagnostic suite. Both runs used Node v26.13.1 on an AMD Ryzen 5 5500U. The refresh used the hash-checked DeBERTa XSmall Q8 bundle locally and Gemini 2.5 Flash-Lite through Gateway. The report records the engine fingerprint, model revision, policy and per-case results.
 
 | Metric, historical → refresh | Quick | Semantic | Deep |
 | --- | ---: | ---: | ---: |
@@ -125,3 +125,20 @@ Historical Deep extraction excluded rows with failed verification. Four gold spa
 Deep used concurrency one, a 32-attempt Gateway cap and zero Cloudflare allowance. The $0.64 reserve was a planning bound. The checkpoint recovered after two Gateway rate limits at their respective retry times. Gateway attempts went from 23 to 21, unknown-charge attempts from three to two, and reported charges from $0.0033061 to $0.0032966. Reported input tokens went from 15,337 to 15,498 and output tokens from 4,431 to 4,367. Both runs made zero Cloudflare requests. The refresh took 35.20 seconds of active runner time and about 143 seconds including cooldowns. Semantic initialization took 2.40 seconds and recorded NLI assessments went from 238 to 226.
 
 Use the full-run command above with `--gateway 32 --cloudflare 0 --max-usd 0.64 --concurrency 1` and fresh output paths to reproduce the refresh policy. Resume the same run from its last checkpoint after any recorded cooldown.
+
+## V1 reliability diagnostic
+
+The [default r3 report](../public/benchmark-held-out-all-r3.json) reruns all three engines on the same 18 scenarios and 72 labels as r2. This is a diagnostic comparison on inspected, provisional cases. Both historical reports remain available.
+
+| Metric | Deep r2 | Deep r3 |
+| --- | ---: | ---: |
+| Correct verdicts | 65/72 | 66/72 |
+| False approvals | 3 | 1 |
+| False contradictions | 0 | 1 |
+| Strict final evidence | 40/53 | 41/53 |
+| Technical claim errors | 3 | 3 |
+| Warm p50 / p95 | 1.35 / 2.91 s | 1.36 / 5.26 s |
+| Gateway attempts | 21 | 21 |
+| Known Gateway charges | $0.0032966 | $0.0032974 |
+
+Quick and Semantic matched 8 and 26 verdicts respectively, the same as r2. All cases were attempted. R3 retains failed status because three pet citations failed validation. A meter claim still falsely passed. The replica result changed from false support to false contradiction because the conflicting records did not establish the active value. The invoice deadline wording still received uncertainty. Two throttled Gateway attempts had unknown charges, and the checkpoint resumed twice. All cases fit full context, so these runs did not measure hybrid retrieval or use Cloudflare.
