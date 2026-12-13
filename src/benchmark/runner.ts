@@ -50,6 +50,7 @@ export type ClaimRow = {
   outcome: Outcome | "predicted";
   retrieved?: boolean;
   finalEvidence?: boolean;
+  evidenceIntegrity?: "exact" | "alternative" | "invalid" | "unadjudicated";
 };
 export type CaseRun = {
   id: string;
@@ -142,6 +143,7 @@ export function claimRow(
   actual?: ClaimResult,
   absent: Outcome = "missing",
   retrieved?: DeepResult["retrieval"]["ranges"],
+  proofSets: readonly (readonly Evidence[])[] = [gold.evidence],
 ): ClaimRow {
   const technicalFailure =
     actual?.verifiedBy === "judge" &&
@@ -153,6 +155,13 @@ export function claimRow(
   }
   const assessed =
     actual?.verifiedBy === "nli" ? actual.assessments : undefined;
+  const validProof = proofSets.some((proof) =>
+    proof.length > 0 &&
+    proof.every((entry) => actual?.evidence.some((item) => covers([item], entry))),
+  );
+  const exactProof = proofSets[0]?.length > 0 &&
+    proofSets[0].every((entry) => actual?.evidence.some((item) => covers([item], entry))) &&
+    actual?.evidence.every((item) => proofSets[0].some((entry) => covers([item], entry)));
   return {
     gold,
     actual,
@@ -168,13 +177,10 @@ export function claimRow(
               ),
             )
           : undefined,
-    finalEvidence: gold.evidence.length
-      ? actual?.verdict === gold.verdict &&
-        gold.evidence.every((entry) => covers(actual.evidence, entry)) &&
-        actual.evidence.every((item) =>
-          gold.evidence.some((entry) => covers([item], entry)),
-        )
-      : undefined,
+    finalEvidence: gold.evidence.length ? actual?.verdict === gold.verdict && validProof : undefined,
+    evidenceIntegrity: !actual || !gold.evidence.length ? undefined :
+      actual.evidence.some((item) => !proofSets.some((proof) => proof.some((entry) => covers([item], entry))))
+        ? "unadjudicated" : exactProof ? "exact" : validProof ? "alternative" : "invalid",
   };
 }
 
@@ -353,7 +359,7 @@ function emptyCase(item: BenchmarkCase, outcome: Outcome = "not-run"): CaseRun {
   return {
     id: item.id,
     categories: item.categories,
-    claims: item.claims.map((gold) => claimRow(gold, undefined, outcome)),
+    claims: item.claims.map((gold) => claimRow(gold, undefined, outcome, undefined, gold.proofSets)),
     extra: [],
     unresolved: 0,
     samplesMs: [],
@@ -486,6 +492,7 @@ export async function runBenchmark(options: {
   yieldControl?: () => Promise<void>;
   resume?: BenchmarkReport;
   checkpoint?: (report: BenchmarkReport) => void | Promise<void>;
+  scoringVersion?: "strict-v1" | "adjudicated-v2";
 }): Promise<BenchmarkReport> {
   const { cases, engines, tracks, environment, progress, resume } = options;
   validateCases(cases);
@@ -506,7 +513,7 @@ export async function runBenchmark(options: {
   const hash = await fingerprint(cases);
   const report: BenchmarkReport = {
     schemaVersion: 2,
-    scoringVersion: "strict-v1",
+    scoringVersion: options.scoringVersion ?? "strict-v1",
     runId,
     dataset: {
       version: datasetVersion,
@@ -684,6 +691,7 @@ export async function runBenchmark(options: {
                     actual,
                     "missing",
                     retrieved,
+                    item.claims[j].proofSets,
                   );
                 } else {
                   const { matched, extra } = matchClaims(
@@ -692,7 +700,7 @@ export async function runBenchmark(options: {
                     claims,
                   );
                   result.claims = item.claims.map((gold) =>
-                    claimRow(gold, matched.get(gold.id), "missing", retrieved),
+                    claimRow(gold, matched.get(gold.id), "missing", retrieved, gold.proofSets),
                   );
                   result.extra = extra;
                   result.unresolved = claims.filter(
