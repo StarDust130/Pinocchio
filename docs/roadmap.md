@@ -93,8 +93,8 @@ Deep selects full-context judgment for small inputs and hybrid search for larger
 
 - [ ] Build a small human-reviewed dataset first (20–40 diverse cases); expand toward 100 only if labels are good. Include genuine model output and clearly labeled adversarial examples.
 - [ ] Add fresh held-out cases with long documents, more difficult extraction and genuine model answers. Freeze revised labels before scoring.
-- [x] Extend the runner and publish the [v1 comparison](benchmark.md#adaptive-deep-comparison-on-v1) with actual token counts, known charges and runtime. All 18 cases were attempted. Two invalid citations left the report incomplete.
-- [x] Add a separate session report, explicit resume, local quotas and seeded scenario bootstrap intervals for accuracy.
+- ✅ Extend the runner and publish the [v1 comparison](benchmark.md#adaptive-deep-comparison-on-v1) with actual token counts, known charges and runtime. All 18 cases were attempted. Two invalid citations left the report incomplete.
+- ✅ Add a separate session report, explicit resume, local quotas and seeded scenario bootstrap intervals for accuracy.
 - [ ] Finish [human review](benchmark-review.md) of the 30 v2 drafts, verify family separation and integrate the approved frozen export with the scoring path.
 - [ ] Adjudicate alternative proof sets on the reviewed labels. Preserve historical JSON and keep large paid runs manual.
 
@@ -108,7 +108,7 @@ Deep selects full-context judgment for small inputs and hybrid search for larger
 
 - [ ] Audit secret handling, source privacy, bounds, prompt injection, citation integrity, timeout, cancellation, retries and hosted spending/rate limits. Safety is implemented during each phase; this is the final review.
 - [ ] Run lint, typecheck, tests, build and focused Playwright flows. Keep ordinary CI free of paid calls and heavy model downloads; opt-in integration smoke tests separately.
-- [ ] Deploy to Vercel; test fresh browser and no-key experience, PDF errors and hosted-disabled state. Verify limits with deployed settings, not just local tests.
+- ✅ Deploy to Vercel; test fresh browser and no-key experience, PDF errors and hosted-disabled state. Verify limits with deployed settings, not just local tests.
 - [ ] Include synthetic WAWM support, Academy tutor and Assure text-observation scenarios; optional Baka-chan loan policy. Explain Assure photo verification is out of scope.
 - [ ] Update README with actual working features, demo URL, measured results, known failures, real Codex usage, actual time and one next improvement. Keep core easy to run. Review repository for secrets and private data.
 
