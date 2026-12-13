@@ -241,6 +241,26 @@ function conflictingCitation(claim: string, evidence: Evidence[], reason: string
     !anchors(claim).some((term) => anchors(source).includes(term));
 }
 
+function competingValues(claim: string, offered: Evidence[]) {
+  const number = /\b\d+(?:[.,]\d+)?\s*(?:dB|days?|hours?|minutes?|retries?|attempts?|%)?\b/iu;
+  const signature = (text: string) => flat(text).replace(number, "#").replace(/\b(?:a|an|the)\b/giu, "").trim();
+  const target = signature(claim);
+  const relevant = offered.filter(({ quote }) => number.test(quote) && signature(quote) === target);
+  for (let i = 0; i < relevant.length; i++) {
+    for (let j = i + 1; j < relevant.length; j++) {
+      const a = relevant[i];
+      const b = relevant[j];
+      const av = a.quote.match(number)?.[0].toLowerCase();
+      const bv = b.quote.match(number)?.[0].toLowerCase();
+      if (!av || !bv || av === bv) continue;
+      const combined = `${a.quote} ${b.quote}`;
+      if (/\b(?:supersed|replac|override|current|active|effective|before|after|instead|corrected|version)\b/iu.test(combined)) continue;
+      return [a, b];
+    }
+  }
+  return undefined;
+}
+
 const smallNumbers = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ");
 function elapsedFrame(text: string) {
   const normalized = flat(text);
@@ -419,6 +439,14 @@ function adjudicate(input: JudgeInput, output: unknown) {
     const cited = ids.flatMap((id) => excerpts.get(id) ?? []);
     const evidence = [...new Map(cited.map((item) => [item.evidence.passageId, item.evidence])).values()];
     const verdict = row.data.verdict;
+    const competing = (verdict === "supported" || verdict === "contradicted")
+      ? competingValues(span.hypothesis ?? span.text, offered)
+      : undefined;
+    if (competing)
+      return {
+        ...fail("invalid-citation", "The supplied sources contain competing values for the same claim."),
+        context: competing,
+      };
     const temporal = (verdict === "supported" || verdict === "contradicted") && cited.length === ids.length && evidence.length
       ? datedRuleConflict(claim, offered) : undefined;
     if (temporal && evidence.some((item) => temporal.evidence.some((proof) => proof.passageId === item.passageId))) {
