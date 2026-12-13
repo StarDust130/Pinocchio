@@ -14,11 +14,11 @@ const word = /[\p{L}\p{N}]+(?:[.-][\p{N}]+)*/gu;
 const stop = new Set(["a", "an", "the", "of", "and", "or", "is", "are", "to", "by", "for", "in", "on", "it", "as", "at", "be"]);
 const dotLeader = /(?:\.\s*){4,}/u;
 const counterTerms = new Set([
-  "except", "exception", "excludes", "exempt", "unless", "override", "supersedes", "revised",
+  "except", "exception", "exceptions", "excluded", "exclusion", "exclusions", "suspended", "revoked", "excludes", "exempt", "unless", "override", "supersedes", "revised",
   "prohibited", "forbidden", "only", "before", "after", "never", "not", "without",
   "requires", "prerequisite", "condition", "definition", "means", "defined", "instead", "despite",
 ]);
-const applicability = new Set(["effective", "revision", "cutoff", "supersedes", "superseded", "revised", "superseding", "grandfathered"]);
+const applicability = new Set(["effective", "revision", "cutoff", "supersedes", "superseded", "revised", "superseding", "grandfathered", "replaces", "overrides", "amended", "updated"]);
 function words(text: string) {
   return (text.toLowerCase().match(word) ?? []).filter((term) => !stop.has(term));
 }
@@ -273,7 +273,6 @@ export function rankEvidence(indexes: PreparedIndex[], queries: string[], vector
 
   const selected = new Set<number>();
   const seen = new Map<string, Evidence>();
-  const seenText = new Set<string>();
   // Allow one primary chunk per query before spending the shared budget on
   // neighbors and exceptions. Large claim lists leave less room for expansion.
   let budget = Math.max(Math.floor(DEEP_LIMITS.evidenceBytes * 0.64),
@@ -285,13 +284,10 @@ export function rankEvidence(indexes: PreparedIndex[], queries: string[], vector
       seen.has(evidence.passageId) || seen.size >= 64 ||
       seen.values().some((item) => item.sourceId === evidence.sourceId &&
         item.page === evidence.page && item.start <= evidence.start && item.end >= evidence.end)) return;
-    const textKey = JSON.stringify([evidence.sourceId, evidence.quote.replace(/\s+/gu, " ").trim()]);
-    if (seenText.has(textKey)) return;
     const size = byteLength(evidence.quote);
     if (bytes + size > budget) return;
     selected.add(index);
     seen.set(evidence.passageId, evidence);
-    seenText.add(textKey);
     bytes += size;
   }
   function select(depth: number, exceptionRank: number) {
@@ -316,10 +312,10 @@ export function rankEvidence(indexes: PreparedIndex[], queries: string[], vector
         if (index !== undefined) add(index);
       }
       if (rank === 0) {
-        for (const [q, { exceptions, revisions }] of rankings.entries()) {
+        for (const { exceptions, revisions } of rankings) {
           const counter = exceptions[exceptionRank]?.[0];
           const revision = revisions[exceptionRank]?.[0];
-          if (revision !== undefined && /\b(?:\d{4}|prior|previous|old|revision|effective|updated)\b/iu.test(queries[q])) add(revision);
+          if (revision !== undefined) add(revision);
           if (counter !== undefined) add(counter);
         }
         for (const { lexicalOnly } of rankings) {
