@@ -32,6 +32,7 @@ import {
 } from "@/lib/documents";
 import { hasCachedSemanticModel, modelBytes } from "@/engine/semantic-model";
 import { DEEP_LIMITS, DEEP_STORAGE_PREFERENCE as deepPersistencePreference } from "@/deep/contracts";
+import { recordHostedEvaluation } from "@/deep/hosted-limit";
 import { deepExamples, type Challenge } from "@/deep/examples";
 import type { DeepSession, DeepStage } from "@/deep/client";
 import { fullReferenceFits } from "@/deep/judge";
@@ -82,7 +83,7 @@ const deepAvailabilityMessages = {
   checking: "Checking Deep availability…",
   unreachable: "Couldn’t check Deep availability. Try again.",
   configuration:
-    "Set the Gateway key and use the allowlisted models in .env.local.",
+    "Set the server-side Gateway key and allowlisted model, then restart the server.",
   "local-disabled":
     "Set PINOCCHIO_HOSTED_ENABLED=true in .env.local and restart npm run dev.",
   "local-address":
@@ -235,6 +236,7 @@ export function Workspace({
   >();
   const deepSeed = useRef<AbortController | true | null>(null);
   const [cloudAllowed, setCloudAllowed] = useState(false);
+  const [hostedDeep, setHostedDeep] = useState(false);
   const [deepState, setDeepState] = useState<DeepAvailability>("checking");
   const [deepLocalUrl, setDeepLocalUrl] = useState<string>();
   const [availabilityAttempt, setAvailabilityAttempt] = useState(0);
@@ -281,8 +283,9 @@ export function Workspace({
           signal,
         });
         if (!response.ok) throw new Error("Deep status request failed.");
-        const { available, state, localUrl } = await response.json();
+        const { available, state, localUrl, hosted } = await response.json();
         if (request.signal.aborted) return;
+        setHostedDeep(hosted === true);
         setDeepLocalUrl(
           state === "local-address" &&
             typeof localUrl === "string" &&
@@ -792,6 +795,23 @@ export function Workspace({
         setCloudAllowed(false);
         setDeepConsent(keywordOnly ? "evaluate-keyword" : "evaluate");
         return;
+      }
+      if (hostedDeep && (!prepareDeep || keywordOnly)) {
+        let browserStorage: Storage | null = null;
+        try {
+          browserStorage = localStorage;
+        } catch {
+          // Sandboxed frames and blocked site data can reject the property.
+        }
+        const daily = recordHostedEvaluation(browserStorage);
+        if (daily === "limit") {
+          update({ notice: "This browser has reached its three Deep evaluation attempts for today. Try again tomorrow (UTC)." });
+          return;
+        }
+        if (daily === "storage") {
+          update({ notice: "Allow browser storage to use Deep evaluations." });
+          return;
+        }
       }
     }
     const semanticWorker = mode === "semantic" ? worker.current : null;
