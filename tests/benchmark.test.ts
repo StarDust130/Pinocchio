@@ -191,6 +191,16 @@ describe("benchmark integrity", () => {
     ).toBe(true);
   });
 
+  it("accepts an explicitly adjudicated alternative proof set", () => {
+    const gold = item.claims[0];
+    const alternative = [{ ...gold.evidence[0], start: gold.evidence[0].start + 1, end: gold.evidence[0].end }];
+    const actual = { ...makeClaim(gold), evidence: alternative };
+    expect(claimRow(gold, actual, "missing", undefined, [gold.evidence, alternative])).toMatchObject({
+      finalEvidence: true,
+      evidenceIntegrity: "alternative",
+    });
+  });
+
   it("checks directly supplied atomic claims without answer splitting and serializes a versioned report", async () => {
     expect(
       evaluate({
