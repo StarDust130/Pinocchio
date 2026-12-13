@@ -39,6 +39,10 @@ Atomic runs pass one prepared standalone claim directly to the same verifier, sk
 | Final evidence correctness | Correct verdict with all gold ranges covered and no unrelated final quote ÷ all gold claims with gold evidence. |
 | Warm p50 and p95 | Nearest-rank percentiles across successful calls after setup. End-to-end times one answer. Atomic times one standalone claim. |
 
+New reports count a matched span even if its judgment later fails validation. That claim still counts as an error for verdict accuracy. The default `strict-v1` checks the primary ranges using containment and rejects unrelated final quotes. The runner option `scoringVersion: "adjudicated-v2"` requires exact spans and allows supplied alternative proof sets. It records unfamiliar citations for review, excludes them from automatically scored evidence, and reports uncertainty context separately. The runner validates quotes against their source. Passing alternatives to the runner assumes the caller already reviewed them. The draft review workflow still requires human approval.
+
+The new JSON metrics split retrieval by path, count assessed NLI pairs, and report class precision and recall. Reused assessments can outnumber model calls. For local engines, answer acceptance is an all-predictions-supported proxy. Missing claims in such answers are counted separately. Deep uses the actual coverage-aware decision. Historical JSON remains unchanged. See the [engine pass measurements](engine-pass.md).
+
 Zero denominators display N/A. The confusion matrix distinguishes missing predictions, errors and unrun claims. Category totals include every claim in each tagged scenario and can overlap. Setup measures initialization and any asset loads during setup. Compare latency within a runtime. Node CPU and browser WASM have different runtime and transport costs.
 
 ## Run and reproduce
