@@ -22,6 +22,7 @@ export type GoldClaim = Span & {
   evidence: Evidence[];
   explanation: string;
   review: "suggested" | "pending";
+  proofSets?: Evidence[][];
 };
 export type BenchmarkCase = {
   id: string;
