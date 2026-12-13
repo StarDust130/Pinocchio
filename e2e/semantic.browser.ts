@@ -150,6 +150,16 @@ test("runs the pinned model in the production worker and reopens its cache", asy
 
   const cases = [
     {
+      source: "The kiln cycle lasts ninety minutes.",
+      answer: "The kiln cycle lasts 1.5 hours.",
+      verdict: "supported",
+    },
+    {
+      source: "The loom width is 40–60 cm.",
+      answer: "The loom width is 0.8 m.",
+      verdict: "contradicted",
+    },
+    {
       source: "The lobby contains an oak chair.",
       answer: "The lobby contains furniture.",
       verdict: "supported",
@@ -237,7 +247,24 @@ test("runs the pinned model in the production worker and reopens its cache", asy
           .getByRole("button", { name: `Matches: ${answer}`, exact: true })
           .click();
       }
-      await expect(page.locator(".source-text mark")).toHaveText(source);
+      if (verdict === "uncertain") {
+        const detail = page.locator(".claim-detail:visible");
+        await expect(
+          detail.getByRole("heading", { name: "Inconclusive source context" }),
+        ).toBeVisible();
+        await expect(
+          detail.getByRole("figure").getByRole("blockquote"),
+        ).toHaveText(source);
+        await detail
+          .getByRole("button", { name: /View source context/ })
+          .click();
+        await expect(
+          page.getByRole("textbox", { name: "Reference document" }),
+        ).toBeFocused();
+        await expect(page.locator(".source-text mark")).toHaveCount(0);
+      } else {
+        await expect(page.locator(".source-text mark")).toHaveText(source);
+      }
       await page.getByText("Technical details", { exact: true }).click();
       await expect(
         page.getByText(/Entailment .+Contradiction .+Neutral/u),
@@ -322,6 +349,7 @@ test("runs the pinned model in the production worker and reopens its cache", asy
   await expect(page.getByRole("button", { name: "Download JSON" })).toHaveCount(
     1,
   );
+  await expect(page.locator(".workspace-error")).toContainText("previous completed check");
   await page.getByRole("button", { name: "Switch to Quick" }).click();
   await page.getByRole("button", { name: "Check claims" }).click();
   expect((await report(page)).mode).toBe("quick");
