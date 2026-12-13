@@ -67,7 +67,7 @@ export function prepareEvaluation(input: EvaluationInput) {
   if (!input.answer.trim()) throw new Error("Enter an AI answer.");
 
   const reference = sources.flatMap((source) => {
-    const spans = passages(source.text);
+    const spans = passages(source.text, source.page !== undefined);
     const continues =
       source.page !== undefined &&
       keys.has(JSON.stringify([source.sourceId, source.page + 1])) &&
@@ -143,7 +143,15 @@ function answerClaims(span: TextSpan): (ReturnType<
   const shared = sharedObjectClaims(span);
   if (!shared.length) return independent;
   return shared.flatMap(({ span: part, hypothesis }) =>
-    hypothesis ? [{ span: part, fact: null, hypothesis }] : parsePassage(part),
+    hypothesis
+      ? [
+          {
+            span: part,
+            fact: parsePassage({ ...part, text: hypothesis })[0].fact,
+            hypothesis,
+          },
+        ]
+      : parsePassage(part),
   );
 }
 
