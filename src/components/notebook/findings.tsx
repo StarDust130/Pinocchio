@@ -85,7 +85,10 @@ function DeepSummary({
     supported: "Supported by evidence",
   }[displayDecision];
   const reason = result.decisionExplanation ?? result.warnings[0];
-  const partialPdf = coverage === "retrieved" && result.retrieval.strategy === "full";
+  const searchedFullText = result.retrieval.strategy === "full";
+  const partialPdf = result.extraction
+    ? result.extraction.sparsePages + result.extraction.imagePages > 0
+    : coverage === "retrieved" && searchedFullText;
   return (
     <section
       id="result-summary"
@@ -136,11 +139,11 @@ function DeepSummary({
             {groundedness === null ? "N/A" : formatPercent(groundedness)}
           </span>
           <span>
-            {coverage === "full" ? "Full reference" : partialPdf ? "Partial PDF extraction" : "Selected passages"}
+            {coverage === "full" ? "Full reference" : searchedFullText ? "Full extracted text" : "Selected passages"}
           </span>
-          {coverage === "retrieved" && (
-            <span>{partialPdf ? "Check the original PDF for missing content." : "Other sections may contain exceptions."}</span>
-          )}
+          {partialPdf && <span>Partial PDF extraction</span>}
+          {partialPdf && <span>Check the original PDF for missing content.</span>}
+          {coverage === "retrieved" && !searchedFullText && <span>Other sections may contain exceptions.</span>}
           {result.retrieval.strategy === "lexical" && <span>Keyword search only</span>}
           <span>{(duration / 1000).toFixed(2)} s</span>
         </p>

@@ -388,7 +388,7 @@ export class DeepSession {
             const unrepaired = result.validation.issues.filter((issue) => issue === "unknown-statement" || issue === "row-limit");
             const issues = [...new Set([...unrepaired, ...second.validation.issues])];
             const complete = !issues.length && !claims.some(({ unresolved, status }) => unresolved && status !== "insufficient-coverage");
-            result = { ...result, claims, validation: { complete, issues, affected }, attempts,
+            result = { ...result, claims, validation: { complete, issues, affected, feedback: second.validation.feedback }, attempts,
               ...summarizeClaims(claims, result.coverage, complete) };
           }
         }
@@ -403,6 +403,7 @@ export class DeepSession {
     signal.throwIfAborted();
     return {
       ...result, usage, warnings: [...result.warnings, ...warnings],
+      extraction: { sparsePages, imagePages },
       retrieval: { ...result.retrieval, strategy, preparationMs: prior?.durationMs ?? 0, preparationUsage: prior?.usage ?? [], expanded },
     };
   }

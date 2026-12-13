@@ -120,6 +120,7 @@ export interface DeepResult extends ResultSummary {
   decision: "accept" | "reject" | "review";
   decisionExplanation?: string;
   coverage: "full" | "retrieved";
+  extraction?: { sparsePages: number; imagePages: number };
   promptVersion: string;
   validation: { complete: boolean; issues: string[]; affected: string[]; feedback?: Record<string, string> };
   attempts?: { stage: "judgment" | "repair"; issues: string[]; affected: string[]; requested: number; received: number }[];

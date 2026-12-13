@@ -352,3 +352,39 @@ it("accepts a completely correct answer with a cross-reference and a paraphrase"
   expect(findings.decision).toBe("accept");
   expect(findings.claims.map(claim => claim.evidence.length)).toEqual([2, 1]);
 });
+
+it("challenges a decisive finding that omits a plausible competing record", () => {
+  const answer = "The eastern gallery holds 48 visitors.";
+  const text = "The reservation register says the eastern gallery holds 48 visitors. The signed floor plan lists the eastern gallery at 40 visitors.";
+  const input: JudgeInput = { answer, coverage: "full", evidence: [
+    evidenceRange({ sourceId: "gallery", text }, 0, text.length),
+  ] };
+  const output = { claims: [{
+    id: "s1", verdict: "supported", evidenceIds: ["e1"], reason: "The reservation register records 48.",
+  }] };
+  const first = summarizeJudgment(input, output, []);
+  expect(first.validation.feedback?.s1).toContain("e2");
+  expect(first.decision).toBe("review");
+  const second = summarizeJudgment({ ...input, targets: ["s1"] }, output, []);
+  expect(second.claims[0]).toMatchObject({ verdict: "uncertain", evidence: [], context: [
+    expect.objectContaining({ quote: expect.stringContaining("48 visitors") }),
+    expect.objectContaining({ quote: expect.stringContaining("40 visitors") }),
+  ] });
+});
+
+it("challenges an older rule when a retrieved amendment can change it", () => {
+  const answer = "Interns can enter the print room with an escort.";
+  const old = { sourceId: "manual", page: 2, text: "Interns may enter the print room with an escort." };
+  const update = { sourceId: "manual", page: 60, text: "This amendment supersedes the earlier print room policy. Interns must stay outside the print room even with an escort." };
+  const input: JudgeInput = {
+    answer, coverage: "retrieved",
+    evidence: [evidenceRange(old, 0, old.text.length), evidenceRange(update, 0, update.text.length)],
+  };
+  const oldOnly = { claims: [{ ...first, reason: "The access policy permits escorted entry." }] };
+  expect(summarizeJudgment(input, oldOnly, []).validation.feedback?.s1).toContain("e2, e3");
+  const corrected = { claims: [{
+    ...first, verdict: "contradicted", evidenceIds: ["e2", "e3"],
+    reason: "The amendment supersedes the rule and bars interns even with an escort.",
+  }] };
+  expect(summarizeJudgment({ ...input, targets: ["s1"] }, corrected, []).decision).toBe("reject");
+});
