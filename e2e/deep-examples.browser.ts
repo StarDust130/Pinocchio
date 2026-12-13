@@ -34,7 +34,7 @@ test("lazily loads a dense PDF, reuses its index across challenges, and renders 
   await page.evaluate(() => { Math.random = () => 0.8; });
   expect(downloads).toEqual([]);
   await openDeep(page);
-  await page.getByRole("button", { name: "Not now" }).click();
+  await page.getByRole("button", { name: /Agree & continue/ }).click();
   await expect(
     page.getByRole("button", { name: "Check claims" }),
   ).toBeDisabled();
@@ -198,7 +198,7 @@ test("shows a compact two-document evidence trail using a mocked judge", async (
   await page.goto("/");
   await page.evaluate(() => { Math.random = () => 0; });
   await openDeep(page);
-  await page.getByRole("button", { name: "Not now" }).click();
+  await page.getByRole("button", { name: /Agree & continue/ }).click();
   await expect(
     page.getByRole("button", {
       name: /customer-support-handbook.pdf.*(?:ready|Indexed|Keyword index)/i,
@@ -215,6 +215,8 @@ test("shows a compact two-document evidence trail using a mocked judge", async (
     "/deep/software-training-manual.index.json",
   ]);
 
+  await page.getByRole("button", { name: "Deep privacy settings" }).click();
+  await page.getByRole("button", { name: "Revoke cloud consent" }).click();
   await page.getByRole("button", { name: "Check claims" }).click();
   expect(posts).toBe(0);
   await page.getByRole("button", { name: /Agree & continue/ }).click();
@@ -338,7 +340,7 @@ test("recovers a failed availability check without losing the prepared challenge
   });
   await page.goto("/");
   await openDeep(page);
-  await page.getByRole("button", { name: "Not now" }).click();
+  await page.getByRole("button", { name: /Agree & continue/ }).click();
   await expect(
     page.getByRole("list", { name: "Attached sources" }).getByRole("listitem"),
   ).toHaveCount(1);
@@ -365,6 +367,9 @@ test("recovers a failed availability check without losing the prepared challenge
   );
   await answer.fill(originalAnswer);
 
+  await page.getByRole("button", { name: "Deep privacy settings" }).click();
+  await page.getByRole("button", { name: "Revoke cloud consent" }).click();
+  await page.keyboard.press("Escape");
   await check.click();
   await expect(
     page.getByRole("button", { name: /Agree & continue/ }),
