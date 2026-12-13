@@ -182,6 +182,11 @@ export function validateCases(items: readonly BenchmarkCase[]) {
         !validSlice(item.answer, gold, gold.text) ||
         gold.start < end ||
         (gold.verdict !== "unsupported" && !gold.evidence.length) ||
+        gold.proofSets?.some(
+          (set) =>
+            !set.length ||
+            set.some((entry) => !validEvidence(item.sources, entry)),
+        ) ||
         gold.evidence.some((entry) => !validEvidence(item.sources, entry)) ||
         new Set(gold.evidence.map((entry) => entry.passageId)).size !==
           gold.evidence.length
