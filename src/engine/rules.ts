@@ -3,9 +3,16 @@ import {
   isCompound,
   isNonFactual,
   statement,
+  sharedObjectClaims,
   type TextSpan,
 } from "./text.ts";
-import { amount, parseQuantity, quantity, type Quantity } from "./quantity.ts";
+import {
+  amount,
+  elapsed,
+  parseQuantity,
+  quantity,
+  type Quantity,
+} from "./quantity.ts";
 import type { Evidence, RuleClaimResult, SourceText } from "./types.ts";
 
 type Permission = {
@@ -15,10 +22,14 @@ type Permission = {
   negative: boolean;
   window: Quantity | null;
 };
+type Bound = "at least" | "at most" | "less than" | "more than";
 type Fact =
   | Permission
-  | ({ kind: "scalar"; key: string } & Quantity)
-  | { kind: "provision"; key: string }
+  | { kind: "sequence"; key: string; order: "before" | "only after" }
+  | { kind: "date"; key: string; date: string }
+  | { kind: "range"; key: string; low: bigint; high: bigint; unit: string }
+  | ({ kind: "scalar"; key: string; bound?: Bound } & Quantity)
+  | { kind: "provision"; key: string; list?: string[] }
   | { kind: "residence"; key: string; negative: boolean }
   | { kind: "description"; key: string; subject: string; negative: boolean };
 type ParsedPassage = { span: TextSpan; fact: Fact | null };
@@ -38,7 +49,7 @@ const directive =
 const unsupportedSyntax =
   /[:;!?()[\]{}"'“”/\\]|\.{2}|\.(?=\s)|[–—]|\b(?:possibly|perhaps|maybe|usually|sometimes|might|reportedly|allegedly|would|could|whether)\b/iu;
 const permissionAction =
-  /^(?:access|apply|attend|book|borrow|buy|cancel|collect|download|enter|exchange|join|order|park|pay|purchase|register|renew|rent|request|reserve|return|submit|transfer|use|visit|withdraw|be (?:accessed|booked|cancelled|canceled|exchanged|renewed|returned|used))\b/u;
+  /^(?:access|approve|publish|sign|upload|apply|attend|book|borrow|buy|cancel|collect|download|enter|exchange|join|order|park|pay|purchase|register|renew|rent|request|reserve|return|submit|transfer|use|visit|withdraw|be (?:accessed|booked|cancelled|canceled|exchanged|renewed|returned|used))\b/u;
 const actionQualifier =
   /\b(?:after|at|before|during|following|for|once|provided|under|until|when|with|within|without)\b/iu;
 
@@ -49,7 +60,7 @@ const limitValue = new RegExp(
   "iu",
 );
 const scalarProperty =
-  /\b(?:fee|price|cost|deposit|balance|rate|limit|capacity|length|width|height|depth|weight|distance|duration|temperature|speed|total|count|number)$/iu;
+  /\b(?:fee|price|cost|deposit|load|clearance|lifetime|balance|rate|limit|capacity|length|width|height|depth|weight|distance|duration|temperature|speed|total|count|number)$/iu;
 const name = /^[\p{L}\p{N}\p{M}\p{S}][\p{L}\p{N}\p{M}\p{S} -]*$/u;
 const literalSensitive =
   /\b(?:code|password|pin|serial|identifier|variable|filename|token|case-sensitive)\b/iu;
@@ -76,17 +87,88 @@ function simpleName(value: string): boolean {
   );
 }
 
+const months =
+  "january february march april may june july august september october november december".split(
+    " ",
+  );
+function calendarDate(text: string) {
+  const named = /^(\d{1,2}) ([a-z]+) (\d{4})$/iu.exec(text);
+  const iso = named
+    ? [named[3], months.indexOf(named[2].toLowerCase()) + 1, named[1]]
+        .map((n) => String(n).padStart(2, "0"))
+        .join("-")
+    : text;
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(iso)) return;
+  const d = new Date(iso);
+  if (Number.isFinite(d.getTime()) && d.toISOString().startsWith(iso))
+    return iso;
+}
+
 function parseFact(text: string): Fact | null {
   const body = statement(text)
     .replace(/\s+/gu, " ")
     .replace(/\bcan['’]t\b/giu, "cannot")
     .replace(/\bdoesn['’]t\b/giu, "does not");
+  const range =
+    /^(.+?) is (\d+(?:\.\d+)?)(?:–| to )(\d+(?:\.\d+)?) ([a-zA-Z]+)$/u.exec(
+      body,
+    );
+  if (
+    range &&
+    scalarProperty.test(range[1]) &&
+    simpleName(range[1]) &&
+    !directive.test(body)
+  ) {
+    const low = parseQuantity(range[2] + " " + range[4]);
+    const high = parseQuantity(range[3] + " " + range[4]);
+    if (low && high && low.value <= high.value)
+      return {
+        kind: "range",
+        key: subjectKey(range[1]),
+        low: low.value,
+        high: high.value,
+        unit: low.unit,
+      };
+  }
   if (
     directive.test(body) ||
     unsupportedSyntax.test(body.replace(/!$/u, "")) ||
     isCompound(body)
   )
     return null;
+
+  const dated = /^(.+?) (starts|ends|expires|opens|closes) on (.+)$/u.exec(
+    body,
+  );
+  if (dated && simpleName(dated[1])) {
+    const date = calendarDate(dated[3]);
+    if (date)
+      return { kind: "date", key: subjectKey(dated[1]) + " " + dated[2], date };
+  }
+  const sequence = /^(.+?) (may|can) (.+?) (only after|before) (.+)$/u.exec(
+    body,
+  );
+  if (
+    sequence &&
+    simpleName(sequence[1]) &&
+    permissionAction.test(sequence[3]) &&
+    simpleName(sequence[3]) &&
+    !actionQualifier.test(sequence[3]) &&
+    simpleName(sequence[5]) &&
+    !actionQualifier.test(sequence[5])
+  )
+    return {
+      kind: "sequence",
+      key:
+        subjectKey(sequence[1]) +
+        ":" +
+        sequence[2] +
+        ":" +
+        sequence[3] +
+        ":" +
+        sequence[5],
+      order: sequence[4] === "before" ? "before" : "only after",
+    };
 
   const age = /^(.*?) is (\d{1,3}) years? old$/iu.exec(body);
   if (age && simpleName(age[1]))
@@ -117,7 +199,7 @@ function parseFact(text: string): Fact | null {
 
   // Separate grammar keywords from the literal subject, action and condition.
   const permission =
-    /^(.*?)(?<!\s)\s+((?:is|are)\s+(?:not\s+)?allowed|may\s+not|may|cannot|can)(?:\s+(.+))?$/iu.exec(
+    /^(.*?)(?<!\s)\s+((?:is|are)\s+(?:not\s+)?allowed|must(?: not)?|may\s+not|may|cannot|can)(?:\s+(.+))?$/iu.exec(
       body,
     );
   if (permission) {
@@ -127,9 +209,11 @@ function parseFact(text: string): Fact | null {
     const copula = /^(?:is|are) /u.test(verb);
     const family = copula
       ? verb.split(" ")[0] + " allowed"
-      : verb.startsWith("may")
-        ? "may"
-        : "can";
+      : verb.startsWith("must")
+        ? "must"
+        : verb.startsWith("may")
+          ? "may"
+          : "can";
     const [action, condition = "", extra] = (" " + tail).split(
       /(?<!\s)\s+if\s+/iu,
     );
@@ -167,21 +251,38 @@ function parseFact(text: string): Fact | null {
     };
   }
 
-  const scalar = /^(.+?)(?<!\s)\s+(is|costs?|weighs?)\s+(.+)$/iu.exec(body);
+  const scalar = /^(.+?)(?<!\s)\s+(is|costs?|weighs?|lasts?)\s+(.+)$/iu.exec(
+    body,
+  );
   if (
     scalar &&
     simpleName(scalar[1]) &&
     (scalar[2].toLowerCase() !== "is" || scalarProperty.test(scalar[1]))
   ) {
-    const measured = parseQuantity(scalar[3]);
+    const bound = /^(at least|at most|less than|more than) /u.exec(
+      scalar[3],
+    )?.[1] as Bound | undefined;
+    const measured = parseQuantity(
+      bound ? scalar[3].slice(bound.length + 1) : scalar[3],
+    );
     const verb = scalar[2].toLowerCase();
     const property =
-      verb === "is" ? "" : verb.startsWith("cost") ? " cost" : " weight";
+      verb === "is"
+        ? ""
+        : verb.startsWith("cost")
+          ? " cost"
+          : verb.startsWith("last")
+            ? " duration"
+            : " weight";
     if (measured)
       return {
         kind: "scalar",
         key: subjectKey(scalar[1]) + property,
-        ...measured,
+        bound,
+        ...(property === " duration" ||
+        /\b(?:duration|lifetime)$/u.test(scalar[1])
+          ? elapsed(measured)
+          : measured),
       };
   }
 
@@ -195,7 +296,9 @@ function parseFact(text: string): Fact | null {
   ) {
     return { kind: "provision", key: body };
   }
-  const contains = /^(.+?) (contains?|includes?|offers?|provides?) (.+)$/u.exec(body);
+  const contains = /^(.+?) (contains?|includes?|offers?|provides?) (.+)$/u.exec(
+    body,
+  );
   if (
     contains &&
     simpleName(contains[1]) &&
@@ -204,7 +307,7 @@ function parseFact(text: string): Fact | null {
   ) {
     return {
       kind: "provision",
-      key: `${subjectKey(contains[1])}:${contains[2].toLowerCase()}:${contains[3].toLowerCase()}`,
+      key: `${subjectKey(contains[1])}:${contains[2].toLowerCase()}:${contains[3]}`,
     };
   }
   if (
@@ -229,6 +332,24 @@ function parseFact(text: string): Fact | null {
 export function parsePassage(span: TextSpan): ParsedPassage[] {
   if (!isCompound(span.text)) return [{ span, fact: parseFact(span.text) }];
 
+  // Preserve the whole source sentence as proof of each named list member.
+  const list = sharedObjectClaims(span);
+  if (list.length) {
+    const facts = list.map((item) =>
+      parseFact(item.hypothesis ?? item.span.text),
+    );
+    if (facts.every((f) => f?.kind === "provision"))
+      return [
+        {
+          span,
+          fact: {
+            kind: "provision",
+            key: span.text,
+            list: facts.map((f) => f.key),
+          },
+        },
+      ];
+  }
   const parsed = clauses(span).map((span) => ({
     span,
     fact: parseFact(span.text),
@@ -237,6 +358,8 @@ export function parsePassage(span: TextSpan): ParsedPassage[] {
   const independent = parsed.every(
     ({ fact }) =>
       fact !== null &&
+      fact.kind !== "sequence" &&
+      fact.kind !== "date" &&
       (fact.kind !== "permission" || (!fact.condition && fact.window === null)),
   );
   return independent ? parsed : [{ span, fact: null }];
@@ -331,6 +454,7 @@ type Proof =
 function unqualifiedPermission(fact: Fact | null): boolean {
   return (
     fact?.kind === "permission" &&
+    !fact.key.includes(" must ") &&
     !fact.negative &&
     !fact.condition &&
     fact.window === null
@@ -341,6 +465,7 @@ function absenceKind(fact: Fact | null) {
   if (fact?.kind === "provision") return fact.kind;
   if (
     fact?.kind === "permission" &&
+    !fact.key.includes(" must ") &&
     !fact.negative &&
     !fact.condition &&
     fact.window !== null
@@ -351,17 +476,54 @@ function absenceKind(fact: Fact | null) {
 
 function compare(claim: Fact | null, source: Fact | null): Proof | null {
   if (
+    claim?.kind === "scalar" &&
+    !claim.bound &&
+    source?.kind === "range" &&
+    claim.key === source.key &&
+    claim.unit === source.unit
+  )
+    return claim.value < source.low || claim.value > source.high
+      ? "quantity-conflict"
+      : null;
+  if (
+    claim?.kind === "provision" &&
+    source?.kind === "provision" &&
+    !claim.list &&
+    (claim.key === source.key || source.list?.includes(claim.key))
+  )
+    return "exact-fact";
+  if (
     !claim ||
     !source ||
     claim.kind !== source.kind ||
     claim.key !== source.key
   )
     return null;
+  if (claim.kind === "date" && source.kind === "date")
+    return claim.date === source.date ? "exact-fact" : "explicit-opposite";
+  if (claim.kind === "sequence" && source.kind === "sequence")
+    return claim.order === source.order ? "exact-fact" : "explicit-opposite";
   if (
     claim.kind === "scalar" &&
     source.kind === "scalar" &&
     claim.unit === source.unit
   ) {
+    if (claim.bound || source.bound) {
+      if (claim.bound === source.bound && claim.value === source.value)
+        return "comparable-quantity";
+      // Only disjoint intervals prove a contradiction. Touching inclusive bounds overlap.
+      const disjoint = (a: typeof claim, b: typeof source) =>
+        a.bound !== "at least" &&
+        a.bound !== "more than" &&
+        b.bound !== "at most" &&
+        b.bound !== "less than" &&
+        (a.value < b.value ||
+          (a.value === b.value &&
+            (a.bound === "less than" || b.bound === "more than")));
+      return disjoint(claim, source) || disjoint(source, claim)
+        ? "quantity-conflict"
+        : null;
+    }
     return claim.value === source.value
       ? "comparable-quantity"
       : "quantity-conflict";
@@ -409,6 +571,7 @@ const proofReasons: Record<Proof, string> = {
 
 function exactMatch(a: string, b: string) {
   if (a === b) return true;
+  if (/\p{Ll}\p{Lu}/u.test(a + " " + b)) return false;
   if (literalSensitive.test(a) || literalSensitive.test(b)) return false;
   const space = (text: string) => text.replace(/\s+/gu, " ");
   if (space(a) === space(b)) return true;
@@ -452,6 +615,23 @@ function permissionSeparateFromQuantity(fact: Fact | null, passage: Passage) {
 }
 
 function mayDescribeSameFact(fact: Fact | null, passage: Passage) {
+  if (fact?.kind === "scalar" && passage.fact?.kind === "scalar") {
+    const direction = /\b(north|south|east|west)\b/iu;
+    const a = direction.exec(fact.key)?.[1];
+    const b = direction.exec(passage.fact.key)?.[1];
+    if (a && b && a.toLowerCase() !== b.toLowerCase()) return false;
+  }
+  // Open memberships can coexist. Unparsed exceptions remain in play.
+  if (
+    fact?.kind === "provision" &&
+    passage.fact?.kind === "provision" &&
+    /:(?:contains?|includes?):/u.test(fact.key) &&
+    /:(?:contains?|includes?):/u.test(passage.fact.key) &&
+    !/\b(?:exactly|solely|entirely|just|nothing|maximum|single|one|either)\b|\d/iu.test(
+      fact.key + " " + passage.body,
+    )
+  )
+    return false;
   if (independentFacts(fact, passage.fact)) return false;
   if (permissionSeparateFromQuantity(fact, passage)) return false;
   if (fact?.kind !== "scalar") return true;
