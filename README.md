@@ -83,7 +83,7 @@ For Deep, the answer-level decision is separate from individual claim verdicts. 
 | **Approach** | Deterministic TypeScript rules | Rules + local natural language inference (NLI) | Adaptive full-context or hybrid retrieval + LLM judgment |
 | **Runs on** | Browser / Node.js | Browser WASM worker / Node CPU benchmark | Browser orchestration + server-side AI calls |
 | **Best for** | Simple facts, quantities, explicit contradictions | Paraphrases and short contextual passages | Longer policies, exceptions, multi-document reasoning |
-| **Inference API cost** | None | None | Usage-based; bounded local testing |
+| **Inference API cost** | None | None | Usage-based; bounded hosted checks |
 | **Trade-off** | Fast and transparent, but narrow | More flexible, but model setup and memory cost | Richer reasoning, but external providers, latency and imperfect retrieval |
 
 ### ⚡ Quick — don't use an LLM when a rule will do
@@ -246,7 +246,7 @@ Small references only need the Gateway configuration. Large references use Cloud
 
 To use another port: `npm run dev:deep -- 3433`.
 
-**Deployment:** the audited release deliberately keeps hosted Deep inference closed on Vercel; the local launcher and explicit opt-in enable it on loopback. Published Deep reports and examples remain available in the public app. The flag alone does not bypass that guard. Never put provider keys in `NEXT_PUBLIC_` variables or commit `.env.local`.
+**Deployment:** set `PINOCCHIO_HOSTED_ENABLED=true` and configure the server-side Gateway key to enable Deep Playground checks in production. The browser allows three evaluation attempts per UTC day using localStorage. That limit is best effort: clearing storage, using another browser or calling the endpoint directly bypasses it. Server-side request limits, input caps, timeouts and origin checks still apply, but they are per process and reset with serverless instances; they are not a global spending cap. Configure provider-side spending limits before enabling production Deep. Live Deep benchmark runs remain local-only. Never put provider keys in `NEXT_PUBLIC_` variables or commit `.env.local`.
 
 ### Run a benchmark
 
@@ -312,7 +312,7 @@ GitHub Actions runs the checks and production build. Tests cover the original as
 - Custom document indexes can stay in session memory or persist in IndexedDB with permission. Uploaded documents are not stored in a remote application database.
 - Text-based PDFs are supported; OCR, image-only claims, complex tables and layout reconstruction remain limitations. A text layer can omit visual information.
 - Quick and Semantic accept up to 50,000 reference characters; Deep accepts up to 600,000 extracted characters, five files, 100 pages per PDF and 300 pages combined, subject to additional request and processing limits. All modes cap answer text at 5,000 characters.
-- The local cloud route has bounded requests, timeouts, provider budgets and a local benchmark ledger. It is not a distributed production quota system. Provider free allowances, pricing and limits can change.
+- The Deep route has bounded requests, timeouts, provider budgets, input caps and same-origin checks. Hosted Playground use adds a best-effort three-per-UTC-day browser counter; clearing storage or calling the endpoint directly bypasses it. Server counters are per process and reset with serverless instances, so they are not a global spending cap. Live Deep benchmark runs remain local-only. Provider free allowances, pricing and limits can change.
 - Neither a high NLI score nor an exact citation proves an inference is correct. Pinocchio does not verify the truth of the reference itself, guarantee completeness, or establish production accuracy.
 
 [Full limitations](docs/limitations.md) · [Architecture notes](docs/architecture.md)
