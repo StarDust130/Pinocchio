@@ -83,6 +83,58 @@ test("keeps references, PDF attachments and completed checks in their own modes"
   await expect(deepSources).not.toContainText(/quick-policy|semantic-policy/);
 });
 
+test("limits hosted Deep evaluations in browser storage", async ({ page }) => {
+  let posts = 0;
+  await page.addInitScript(() =>
+    localStorage.setItem("pinocchio-deep-cloud-consent-v3", "accepted"),
+  );
+  await page.route("**/api/deep", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({
+        json: {
+          available: true,
+          hosted: true,
+          state: "ready",
+          embeddingsAvailable: false,
+        },
+      });
+      return;
+    }
+    posts++;
+    await route.fulfill({ status: 422, json: { error: "Mock Deep failure." } });
+  });
+
+  await page.goto("/");
+  await mode(page, /^Deep/).click();
+  await expect(answer(page)).not.toHaveValue("", { timeout: 10_000 });
+  await page.getByRole("button", { name: "Reset" }).click();
+  await notes(page).fill("The return window is 30 days.");
+  await answer(page).fill("The return window is 30 days.");
+  await expect(page.getByRole("button", { name: "Check claims" })).toBeEnabled();
+
+  await page.getByRole("button", { name: "Check claims" }).click();
+  await expect(page.getByText("Mock Deep failure.", { exact: true })).toBeVisible();
+  expect(posts).toBe(1);
+  expect(
+    await page.evaluate(() =>
+      JSON.parse(localStorage.getItem("pinocchio-deep-daily-evaluations") ?? "null"),
+    ),
+  ).toMatchObject({ count: 1 });
+
+  await page.evaluate(() => {
+    const key = "pinocchio-deep-daily-evaluations";
+    const saved = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({ ...saved, count: 3 }));
+  });
+  await page.getByRole("button", { name: "Check claims" }).click();
+  await expect(
+    page.getByText(
+      "This browser has reached its three Deep evaluation attempts for today. Try again tomorrow (UTC).",
+    ),
+  ).toBeVisible();
+  expect(posts).toBe(1);
+});
+
 async function savedDocuments(page: Page) {
   return page.evaluate(async () => {
     const name = "pinocchio-deep-index-v1";
