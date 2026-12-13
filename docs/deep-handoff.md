@@ -1,6 +1,6 @@
 # Phase 4 handoff
 
-This page describes the original Phase 4 handoff. The current Deep path and verified release limits are in [Architecture](architecture.md#deep-local-evaluation) and [Known limitations](limitations.md).
+This page describes the original Phase 4 handoff. The current Deep path and verified release limits are in [Architecture](architecture.md#deep-evaluation) and [Known limitations](limitations.md).
 
 ## Where to work
 
@@ -21,7 +21,7 @@ Results contain claims, verdict counts, warnings and groundedness. Verdicts are 
 
 - Preserve Quick and Semantic behavior, local execution, model consent and cache reuse, source offsets, and the keyless Quick CLI. Keep rule decisions and existing regression fixtures intact.
 - Keep verdicts separate from accept, reject or review policy. Treat source text as untrusted input, validate structured output and exact evidence against original sources, and distinguish provider errors from missing evidence.
-- Keep credentials server-side and public hosted inference disabled until the safeguards listed in the roadmap are in place. Treat the proposed provider and model as candidates whose compatibility needs verification.
+- Keep credentials server-side. The original plan kept public hosted inference disabled until safeguards were in place; current availability and limits are documented in [Architecture](architecture.md#deep-evaluation) and [Known limitations](limitations.md). Treat the proposed provider and model as candidates whose compatibility needs verification.
 - Preserve frozen benchmark labels, fingerprints and saved reports. Benchmark accuracy and answer groundedness are separate measures. See [Benchmark methodology](benchmark.md) and [known limitations](limitations.md) for extraction, PDF, retrieval and Semantic constraints.
 
 ## Verification status
