@@ -184,6 +184,7 @@ const clearResults = {
 
 // Prevent edits to server-rendered examples before React owns the fields.
 const subscribeToHydration = () => () => {};
+const subscribeToPlatform = () => () => {};
 
 export function Workspace({
   scenario,
@@ -200,6 +201,11 @@ export function Workspace({
   const hydrated = useSyncExternalStore(
     subscribeToHydration,
     () => true,
+    () => false,
+  );
+  const isMac = useSyncExternalStore(
+    subscribeToPlatform,
+    () => /Mac|iPhone|iPad|iPod/u.test(navigator.platform || navigator.userAgent),
     () => false,
   );
   const [mode, setMode] = useState<ActiveMode>("quick");
@@ -1389,7 +1395,7 @@ export function Workspace({
           Reset
         </button>
         <div className="run-action">
-          <kbd aria-hidden="true">Ctrl / ⌘ + Enter</kbd>
+          <kbd aria-hidden="true">{isMac ? "⌘ + Enter" : "Ctrl + Enter"}</kbd>
           <Button
             type="button"
             className="primary-button"
