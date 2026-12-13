@@ -1,13 +1,19 @@
 # Quick verification scope and limitations
 
-## Deep local release limits
+## Deep release limits
 
 - Deep preserves dependent clauses and shared conditions. It splits clearly independent predicates, and the judge checks each material qualifier in remaining compound statements. Citation integrity verifies the source range. Semantic entailment still depends on the judge and targeted consistency checks.
 - Large references use selected passages. A model can miss an exception, a conflicting revision, or a needed definition. Selected evidence can support a claim while the answer still requires review. Only full extracted coverage can justify an unsupported verdict.
 - Deep allows up to five active source files, 100 pages per PDF, 300 PDF pages combined, and 600,000 extracted characters. It keeps textless pages addressable in partially readable PDFs and reports incomplete coverage. Fully textless or unreadable PDFs are rejected. OCR, layout reconstruction for complex tables, and missed images or diagrams remain limitations.
 - Embeddings use a 24-input application cap verified with Workers AI. Preparation can pause when a time, rate, or request cap is reached. Completed batches remain in memory and can persist with consent when browser storage is available. A request interrupted before its result arrives may have to be submitted again.
 - All three built-in indexes use the same Cloudflare model and preprocessing as custom references. Static checks validate the ordered inputs, vector norms and artifact checksums. The live Deep cases are smoke tests, and 99% accuracy remains unmeasured on independently reviewed cases.
-- Liquid d1.3 Ultra and Gemini 2.5 Flash were tried in a bounded comparison. Routine inference uses Gemini Flash-Lite with one possible follow-up. Public inference remains closed pending durable abuse and spending limits.
+- Liquid d1.3 Ultra and Gemini 2.5 Flash were tried in a bounded comparison. Routine inference uses Gemini Flash-Lite with one possible follow-up. Hosted Playground inference is opt-in and runs only when the server has `PINOCCHIO_HOSTED_ENABLED=true` plus a configured Gateway key. Live Deep benchmark enrollment remains local-only.
+
+## Hosted Deep limits
+
+- The production Playground keeps a best-effort counter in localStorage and allows three Deep evaluation attempts per browser per UTC day. Preparing an index does not consume an attempt; a check that fails after it starts does. Clearing storage, using another browser or private window, changing the device clock, or calling the endpoint directly bypasses the counter. It is abuse friction, not authentication or a billing control.
+- Same-origin checks, JSON and body-size checks, input caps, per-request timeouts, provider request limits and the one-request concurrency guard still apply on the server. Those counters live in one server process and reset when a serverless instance is replaced. They are not a global spending cap.
+- Configure provider-side spending limits before enabling production Deep. Monitor Gateway and Workers AI usage separately. Live Deep benchmarks stay local because enrollment, the ledger and benchmark request headers are restricted to the loopback development route.
 
 ## Quick rules
 
