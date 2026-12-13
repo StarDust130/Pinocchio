@@ -628,3 +628,31 @@ test("keeps textless pages addressable in Deep while reporting partial coverage"
   await expect(page.getByText("Full reference", { exact: true })).toBeVisible();
   expect(posted).toHaveLength(4);
 });
+
+test("replaces the current sources and clears the answer after a successful upload", async ({ page }) => {
+  await page.route("**/api/deep", (route) =>
+    route.fulfill({ json: { available: false, state: "disabled" } }),
+  );
+  await page.goto("/");
+  await openDeep(page);
+  await page.getByRole("button", { name: /Agree & continue/ }).click();
+  const answer = page.getByRole("textbox", { name: "AI answer" });
+  await expect(answer).not.toHaveValue("");
+  const upload = page.getByLabel("Upload reference files");
+  await upload.setInputFiles({
+    name: "broken.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("corrupt"),
+  });
+  await expect(page.locator(".workspace-error")).toContainText("could not be read");
+  await expect(answer).not.toHaveValue("");
+  await upload.setInputFiles({
+    name: "my-reference.pdf",
+    mimeType: "application/pdf",
+    buffer: pagePdf(["The entry fee is EUR 10."]),
+  });
+  const sources = page.getByRole("list", { name: "Attached sources" });
+  await expect(sources.getByRole("listitem")).toHaveCount(1);
+  await expect(sources).toContainText("my-reference.pdf");
+  await expect(answer).toHaveValue("");
+});

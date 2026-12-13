@@ -532,14 +532,18 @@ export function Workspace({
 
   function reset() {
     cancel();
+    const retained = mode === "deep"
+      ? documents.filter(({ id }) => deepExamples.some((example) => example.id === id))
+      : [];
     invalidate({
       ...notebook(false),
+      documents: retained,
       challenge: undefined,
       notice: "Notebook cleared.",
     });
     if (mode === "deep") {
       deepSeed.current = true;
-      deepSession.current?.reset();
+      deepSession.current?.retain(retained.map(({ id }) => id));
     }
     setDeepConsent(undefined);
     setViewer(null);
@@ -552,14 +556,16 @@ export function Workspace({
     setProgress({ name: files[0].name });
     update({ error: "", notice: "" });
     try {
-      const retained = documents.filter(({ id }) => id !== replacing);
+      const retained = replacing
+        ? documents.filter(({ id }) => id !== replacing)
+        : [];
       const reusable = Object.entries(notebooks).flatMap(([owner, state]) =>
         owner === mode ? [] : state.documents,
       );
       const added = await importDocuments(
         files,
         retained,
-        reference,
+        manualReference,
         controller.signal,
         (value) => {
           if (operation.current === controller) setProgress(value);
@@ -570,12 +576,15 @@ export function Workspace({
       if (operation.current !== controller) return;
       const nextDocuments = [...retained, ...added];
       keepDeepDocuments(nextDocuments);
-      if (viewer?.sourceId === replacing) setViewer(null);
+      if (viewer && !nextDocuments.some(({ id }) => id === viewer.sourceId))
+        setViewer(null);
       invalidate({
         documents: nextDocuments,
-        challenge: activeChallenge?.documentIds.includes(replacing ?? "")
-          ? undefined
-          : activeChallenge,
+        reference: manualReference,
+        presetReference: undefined,
+        answer: "",
+        example: "",
+        challenge: undefined,
         notice:
           mode === "deep" ? "Text ready." : added.length === 1
             ? `${added[0].name} is ready.`
