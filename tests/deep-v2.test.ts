@@ -388,3 +388,17 @@ it("challenges an older rule when a retrieved amendment can change it", () => {
   }] };
   expect(summarizeJudgment({ ...input, targets: ["s1"] }, corrected, []).decision).toBe("reject");
 });
+
+it("does not count an unrelated sentence next to an amendment as addressing the amendment", () => {
+  const answer = "Gallery guards can open the bronze cabinet alone.";
+  const old = { sourceId: "handbook", page: 3, text: "Gallery guards can open the bronze cabinet alone." };
+  const update = { sourceId: "handbook", page: 51, text: "This amendment supersedes the bronze cabinet policy. Gallery guards need a conservator present to open the bronze cabinet. Ceiling lights were replaced last year." };
+  const input: JudgeInput = {
+    answer, coverage: "retrieved",
+    evidence: [evidenceRange(old, 0, old.text.length), evidenceRange(update, 0, update.text.length)],
+  };
+  const output = { claims: [{
+    ...first, evidenceIds: ["e1", "e4"], reason: "The rule allows guards to open the bronze cabinet alone.",
+  }] };
+  expect(summarizeJudgment(input, output, []).validation.feedback?.s1).toContain("policy changes");
+});
