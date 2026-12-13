@@ -49,13 +49,11 @@ function measuredGateway(model: string, operation: GatewayFailure["operation"], 
         const backoff = Math.max((retryAfter ?? 0) * 1000, 300 * 2 ** attempt + Math.random() * 150);
         if (attempt >= 2 || backoff > 2000 || performance.now() - started + backoff + 1500 >= DEEP_LIMITS.timeoutMs ||
             ![429, 502, 503, 504].includes(reply.status)) return reply;
-        if (reply.status === 429) {
-          // An ambiguous 429 may be exhausted quota. Retry only when the
-          // upstream explicitly supplies a short wait and no quota signal.
-          if (retryAfter === undefined) return reply;
-          const detail = await reply.clone().text().catch(() => "");
-          if (!detail || /quota|exhausted|billing|credit|spend|payment/iu.test(detail)) return reply;
-        }
+        // A gateway can wrap a permanent provider error in a temporary status.
+        if (reply.status === 429 && retryAfter === undefined) return reply;
+        const detail = await reply.clone().text().catch(() => "");
+        if ((!detail && reply.status === 429) ||
+            /quota|exhausted|billing|credit|spend|payment|invalid api key|unauthorized|authentication/iu.test(detail)) return reply;
         await reply.body?.cancel();
         retryMs += backoff;
         await sleep(backoff, undefined, { signal });
