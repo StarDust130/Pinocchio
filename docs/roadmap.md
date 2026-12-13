@@ -71,7 +71,7 @@ See [Benchmark Lab](benchmark.md) for methodology, actual measurements, limitati
 
 ## 🔬 Phase 4 — Deep mode and decision policy
 
-Deep selects full-context judgment for small inputs and hybrid search for larger references. Gemini Flash-Lite runs through Vercel AI Gateway, and Cloudflare Workers AI provides embeddings directly. Custom indexes can resume from saved batches. WAWM, Academy and Assure have validated Cloudflare index artifacts. Public inference remains closed.
+Deep selects full-context judgment for small inputs and hybrid search for larger references. Gemini Flash-Lite runs through Vercel AI Gateway, and Cloudflare Workers AI provides embeddings directly. Custom indexes can resume from saved batches. WAWM, Academy and Assure have validated Cloudflare index artifacts. Hosted Playground inference is opt-in; live Deep benchmark runs remain local-only.
 
 **Learn:** Specialized decision APIs, LLM judges, structured outputs, cost and failure handling.
 
@@ -79,10 +79,10 @@ Deep selects full-context judgment for small inputs and hybrid search for larger
 - ✅ Treat source and answer text as untrusted. The judge returns application-assigned statement and evidence IDs, with per-finding local validation.
 - ✅ Validate citations against original source ranges, enforce input bounds, and distinguish invalid or missing judgments from evidence uncertainty.
 - ✅ Give contextual Accept, Reject or Review required explanations derived from the final findings. A validated contradiction can justify rejection even with selected passages.
-- ✅ Require cloud consent, keep credentials server-side, bound requests and time, and report available model usage. Public hosted inference remains disabled pending durable abuse and spending safeguards.
+- ✅ Require cloud consent, keep credentials server-side, bound requests and time, and report available model usage. Hosted Playground inference requires explicit server opt-in; live Deep benchmarks stay local. The three-per-day browser counter is best effort, and server limits are not a global spending cap.
 - ✅ Verify all three example artifacts, run the three live example checks and check unfamiliar 3-page and 100-page synthetic PDFs. The 100-page example left one elapsed-time claim unresolved.
 
-**Restricted local evaluation is available.** Independent human-reviewed accuracy and public production safeguards remain pending. A single Academy comparison gave no accuracy gain over Flash-Lite plus repair. Secondary models stay outside the runtime path.
+**Hosted Playground evaluation is available behind an explicit server opt-in.** Independent human-reviewed accuracy, durable abuse protection and global spending limits remain pending. The three-per-day browser counter is best effort and does not replace them. A single Academy comparison gave no accuracy gain over Flash-Lite plus repair. Secondary models stay outside the runtime path.
 
 **Explain it yourself:** When is `liquid/d1.3-ultra` preferable to a generative judge? When would we escalate? Why are probabilities not guarantees? How do Vercel Functions protect the key?
 
