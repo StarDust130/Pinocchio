@@ -195,6 +195,18 @@ function parseFact(text: string): Fact | null {
   ) {
     return { kind: "provision", key: body };
   }
+  const contains = /^(.+?) (contains?|includes?|offers?|provides?) (.+)$/u.exec(body);
+  if (
+    contains &&
+    simpleName(contains[1]) &&
+    simpleName(contains[3]) &&
+    !actionQualifier.test(contains[3])
+  ) {
+    return {
+      kind: "provision",
+      key: `${subjectKey(contains[1])}:${contains[2].toLowerCase()}:${contains[3].toLowerCase()}`,
+    };
+  }
   if (
     description &&
     simpleName(description[1]) &&
