@@ -77,7 +77,7 @@ test("keeps references, PDF attachments and completed checks in their own modes"
   await page.keyboard.press("Escape");
 
   await mode(page, /^Deep/).click();
-  await page.getByRole("button", { name: "Not now" }).click();
+  await page.getByRole("button", { name: /Agree & continue/ }).click();
   const deepSources = page.getByRole("list", { name: "Attached sources" });
   await expect(deepSources.getByRole("listitem")).toHaveCount(1);
   await expect(deepSources).not.toContainText(/quick-policy|semantic-policy/);
@@ -101,6 +101,28 @@ async function savedDocuments(page: Page) {
     });
   });
 }
+
+test("returns to Quick on outside dismissal and asks again on Deep reentry", async ({ page }) => {
+  await page.goto("/");
+  await mode(page, /^Deep/).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("checkbox")).not.toBeChecked();
+  await page.mouse.click(5, 5);
+  await expect(dialog).toHaveCount(0);
+  await expect(mode(page, /^Quick/)).toHaveAttribute("aria-pressed", "true");
+  await mode(page, /^Deep/).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Not now" }).click();
+  await expect(mode(page, /^Quick/)).toHaveAttribute("aria-pressed", "true");
+  await mode(page, /^Deep/).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: /Agree & continue/ }).click();
+  await expect(mode(page, /^Deep/)).toHaveAttribute("aria-pressed", "true");
+  await mode(page, /^Quick/).click();
+  await mode(page, /^Deep/).click();
+  await expect(dialog).toHaveCount(0);
+});
 
 test("keeps Deep onboarding, private cache choices and text examples inside Deep", async ({
   page,
@@ -191,7 +213,9 @@ test("aligns the notebook editors and puts labeled icon actions beside the answe
   for (const name of [/^Quick/, /^Semantic/, /^Deep/]) {
     if (!name.test("Quick")) {
       await mode(page, name).click();
-      await page.getByRole("button", { name: "Not now" }).click();
+      await page.getByRole("button", {
+        name: name.test("Deep") ? /Agree & continue/ : "Not now",
+      }).click();
     }
     if (name.test("Deep"))
       await page.getByRole("button", { name: "+ Add text" }).click();
