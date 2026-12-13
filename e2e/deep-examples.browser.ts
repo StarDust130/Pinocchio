@@ -29,6 +29,11 @@ test("lazily loads a dense PDF, reuses its index across challenges, and renders 
     const path = new URL(request.url()).pathname;
     if (path.startsWith("/deep/")) downloads.push(path);
   });
+  await page.route("**/api/deep", async (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({ json: { available: false, state: "disabled" } });
+    await route.abort();
+  });
   await page.setViewportSize({ width: 425, height: 900 });
   await page.goto("/");
   await page.evaluate(() => { Math.random = () => 0.8; });
