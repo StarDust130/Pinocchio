@@ -323,29 +323,35 @@ export default function Docs() {
           <section id="lessons">
             <h2>Lessons learned</h2>
             <p>
-              Pinocchio began as a small, keyless claim checker. Each engine
-              exposed a different reason an answer can sound grounded while
-              depending on incomplete evidence.
+              Six lessons from building a checker that shows its work.
             </p>
             <ol className="guide-lessons">
               <li>
                 <h3>🪵 Keep the source visible</h3>
-                <p>Quick made findings explainable through exact quotations. One sentence can still depend on an exception elsewhere. Evidence keeps its original document, page and offsets so readers can inspect that context.</p>
+                <p>Quick links exact quotes to their document and page. Nearby exceptions still deserve a look.</p>
               </li>
               <li>
                 <h3>🧠 Check meaning and scope</h3>
-                <p>Semantic added an on-device model for paraphrases. Similar wording can still describe different people, quantities or obligations, so the surrounding rules and opposing evidence matter.</p>
+                <p>Semantic recognizes paraphrases, but people, quantities and obligations must still match.</p>
               </li>
               <li>
                 <h3>🔎 Give contrary evidence room</h3>
-                <p>Deep sends short references in full. For longer documents it combines keyword search and embeddings, with room for amendments and exceptions. This bounds inference cost, while a retrieved result still covers only selected passages.</p>
+                <p>Deep searches longer references for exceptions and amendments. Selected passages cannot cover every section.</p>
               </li>
               <li>
                 <h3>🛡️ Measure the remaining failures</h3>
-                <p>From v1.2 to v1.3, Deep moved from 65 to 66 correct verdicts out of 72. False approvals fell from three to one, but a false contradiction appeared, three citation errors remained and tail latency increased. The labels are provisional and these cases informed development.</p>
+                <p>v1.4 had zero false approvals, down from one. Correct verdicts fell from 66 to 65 of 72, and evidence matches from 41 to 38 of 53. Two citation errors and one false contradiction remain.</p>
+              </li>
+              <li>
+                <h3>⏱️ Resume after provider cooldowns</h3>
+                <p>Checkpoints saved progress through two Gateway cooldowns. Known v1.4 charges were $0.00362; two attempts had unknown cost.</p>
+              </li>
+              <li>
+                <h3>📄 Check distant amendments separately</h3>
+                <p>In a separate 44-page probe, hybrid search found a final-page amendment and Deep rejected the outdated rule.</p>
               </li>
             </ol>
-            <p>Scans, unusual page layouts and incomplete or ambiguous evidence can still require manual review. The saved reports preserve provider errors and the evidence behind each result.</p>
+            <p>The benchmark labels are provisional and informed development. Scans, unusual layouts and ambiguous evidence can still require manual review.</p>
             <Link href="/benchmark" className="guide-link">
               Compare the measured runs <ArrowUpRight size={16} />
             </Link>
