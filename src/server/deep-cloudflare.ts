@@ -103,7 +103,8 @@ export async function embedCloudflare(values: string[], signal: AbortSignal, res
       if (error instanceof CloudflareFailure) throw error;
       failure = new CloudflareFailure(timeout.aborted ? "timeout" : "temporary", timeout.aborted ? 504 : 502, usage());
     }
-    if (attempt >= 2 || !["rate", "temporary", "timeout"].includes(failure.kind) || (failure.retryAfter ?? 0) > 4) throw failure;
+    if (attempt >= 2 || (failure.kind === "rate" && failure.retryAfter === undefined) ||
+        !["rate", "temporary", "timeout"].includes(failure.kind) || (failure.retryAfter ?? 0) > 4) throw failure;
     const waitMs = Math.max((failure.retryAfter ?? 0) * 1_000, 300 * 2 ** attempt + Math.random() * 200);
     retryMs += waitMs;
     await delay(waitMs, undefined, { signal });
