@@ -128,6 +128,7 @@ export async function importDocuments(
           `Page count exceeds the ${DEEP_LIMITS.pdfPages}-page limit per PDF.`,
         );
     } else if (kind === "pdf") {
+      if (deep) progress({ name: file.name, stage: "Loading PDF reader" });
       const { readPdf } = await import("./read-pdf");
       signal.throwIfAborted();
       pages = await readPdf(
