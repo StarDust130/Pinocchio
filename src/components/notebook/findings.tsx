@@ -130,6 +130,7 @@ function DeepSummary({
           <p className="deep-result-label">{supportedByEvidence ? "Claim judgment" : "Decision"}</p>
           <h3>{decisionLabel}</h3>
           {reason && <p>{reason}</p>}
+          {result.followUpIssue && <p role="status">{result.followUpIssue}</p>}
         </div>
       </div>
       <div className="deep-summary-footer">
