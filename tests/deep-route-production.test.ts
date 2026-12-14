@@ -141,3 +141,36 @@ describe("Hosted Deep production flow", () => {
     expect(judgeDeep).toHaveBeenCalledTimes(1);
   });
 });
+
+it("returns compact little-endian vectors to clients that request them", async () => {
+  productionEnv();
+  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "a".repeat(32));
+  vi.stubEnv("CLOUDFLARE_API_TOKEN", "test-token");
+  const type = "application/vnd.pinocchio.embeddings+f32";
+  const upstream = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
+    success: true,
+    result: {
+      model: "@cf/google/embeddinggemma-2",
+      data: [{ index: 0, embedding: Array.from({ length: 768 }, (_, i) => Number(i === 4)) }],
+      usage: { prompt_tokens: 9 },
+    },
+  }, { headers: { "cf-ray": "sample-ray" } }));
+  try {
+    const response = await deepPost(new Request("https://example.com/api/deep", {
+      method: "POST",
+      headers: { origin: "https://example.com", "content-type": "application/json", accept: type },
+      body: JSON.stringify({ operation: "embed", values: ["task: search result | query: return window"], consent: true }),
+    }));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe(type);
+    expect(response.headers.get("Server-Timing")).toMatch(/cloudflare;dur=/);
+    expect(JSON.parse(response.headers.get("X-Deep-Usage") ?? "{}")).toMatchObject({
+      provider: "cloudflare", providerRequests: 1, inputTokens: 9,
+    });
+    const bytes = await response.arrayBuffer();
+    expect(bytes.byteLength).toBe(768 * 4);
+    expect(new DataView(bytes).getFloat32(4 * 4, true)).toBe(1);
+  } finally {
+    upstream.mockRestore();
+  }
+});
