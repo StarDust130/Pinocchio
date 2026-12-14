@@ -12,7 +12,7 @@ export function gatewayConfigured() {
 }
 
 export class GatewayFailure extends Error {
-  constructor(readonly status: number, readonly usage: DeepUsage, readonly operation: "judge", cause?: unknown, readonly retryAfter?: number) {
+  constructor(readonly status: number, readonly usage: DeepUsage, readonly operation: "judge", cause?: unknown, readonly retryAfter?: number, readonly providerId?: unknown) {
     super("Gateway request failed.", { cause });
   }
 }
@@ -29,12 +29,13 @@ function retrySeconds(value: string | null) {
   return Number.isFinite(timestamp) ? Math.max(0, Math.ceil((timestamp - Date.now()) / 1000)) : undefined;
 }
 
-function measuredGateway(model: string, operation: GatewayFailure["operation"], signal: AbortSignal, reserve?: () => void) {
+function measuredGateway(model: string, operation: GatewayFailure["operation"], signal: AbortSignal, reserve?: () => void, hosted = false) {
   const started = performance.now();
   let calls = 0;
   let retryMs = 0;
   let retryAfter: number | undefined;
   let budgetError: unknown;
+  let quota = false;
   const apiKey = process.env.AI_GATEWAY_API_KEY?.trim();
   if (!apiKey || !gatewayConfigured()) throw new Error("Deep Gateway is not configured.");
   const gateway = createGateway({
@@ -47,13 +48,15 @@ function measuredGateway(model: string, operation: GatewayFailure["operation"], 
         const reply = await fetch(...args);
         retryAfter = retrySeconds(reply.headers.get("Retry-After"));
         const backoff = Math.max((retryAfter ?? 0) * 1000, 300 * 2 ** attempt + Math.random() * 150);
-        if (attempt >= 2 || backoff > 2000 || performance.now() - started + backoff + 1500 >= DEEP_LIMITS.timeoutMs ||
-            ![429, 502, 503, 504].includes(reply.status)) return reply;
+        if (![429, 502, 503, 504].includes(reply.status)) return reply;
+        if (hosted && reply.status !== 429 && reply.status !== 503) return reply;
         // A gateway can wrap a permanent provider error in a temporary status.
-        if (reply.status === 429 && retryAfter === undefined) return reply;
         const detail = await reply.clone().text().catch(() => "");
-        if ((!detail && reply.status === 429) ||
-            /quota|exhausted|billing|credit|spend|payment|invalid api key|unauthorized|authentication/iu.test(detail)) return reply;
+        quota = /quota.*exhausted|exhausted.*quota|insufficient credits|billing|spending limit|payment required/iu.test(detail);
+        if (quota || /invalid api key|unauthorized|authentication/iu.test(detail) ||
+            (reply.status === 429 && (hosted || !detail || retryAfter === undefined)) ||
+            attempt >= (hosted ? 1 : 2) || backoff > 2000 ||
+            performance.now() - started + backoff + 1500 >= DEEP_LIMITS.timeoutMs) return reply;
         await reply.body?.cancel();
         retryMs += backoff;
         await sleep(backoff, undefined, { signal });
@@ -69,7 +72,8 @@ function measuredGateway(model: string, operation: GatewayFailure["operation"], 
     fail(cause: unknown): never {
       if (budgetError) throw budgetError;
       const status = cause && typeof cause === "object" && "statusCode" in cause ? cause.statusCode : undefined;
-      throw new GatewayFailure(typeof status === "number" ? status : 502, usage(), operation, cause, retryAfter);
+      const providerId = cause && typeof cause === "object" && "generationId" in cause ? cause.generationId : undefined;
+      throw new GatewayFailure(hosted && quota ? 402 : typeof status === "number" ? status : 502, usage(), operation, cause, retryAfter, providerId);
     },
   };
 }
@@ -93,8 +97,8 @@ const judgmentOutput = Output.object({ schema: jsonSchema({
   required: ["claims"],
 }) });
 
-export async function judgeDeep(prompt: string, abortSignal: AbortSignal, reserve?: () => void) {
-  const meter = measuredGateway(JUDGE_MODEL, "judge", abortSignal, reserve);
+export async function judgeDeep(prompt: string, abortSignal: AbortSignal, reserve?: () => void, hosted = false) {
+  const meter = measuredGateway(JUDGE_MODEL, "judge", abortSignal, reserve, hosted);
   try {
     const result = await generateText({
       model: meter.gateway(JUDGE_MODEL), system: SYSTEM_PROMPT,
@@ -112,7 +116,7 @@ export async function judgeDeep(prompt: string, abortSignal: AbortSignal, reserv
       finishReason: result.finishReason, outputPresent: false,
     };
     try {
-      return { output: result.output, usage: { ...usage, outputPresent: true } };
+      return { output: result.output, usage: { ...usage, outputPresent: true }, providerId: result.providerMetadata?.gateway?.generationId };
     } catch (error) {
       if (NoOutputGeneratedError.isInstance(error)) return { output: null, usage: { ...usage, errorType: error.name } };
       throw error;
