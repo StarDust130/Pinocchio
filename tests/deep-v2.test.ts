@@ -398,6 +398,8 @@ it("challenges an older rule when a retrieved amendment can change it", () => {
   };
   const oldOnly = { claims: [{ ...first, reason: "The access policy permits escorted entry." }] };
   expect(summarizeJudgment(input, oldOnly, []).validation.feedback?.s1).toContain("e2, e3");
+  expect(summarizeJudgment({ ...input, targets: ["s1"] }, oldOnly, []).claims[0])
+    .toMatchObject({ status: "invalid-citation", unresolved: true });
   const corrected = { claims: [{
     ...first, verdict: "contradicted", evidenceIds: ["e2", "e3"],
     reason: "The amendment supersedes the rule and bars interns even with an escort.",
@@ -448,6 +450,22 @@ it("does not require repair for a revision that shares only generic event and ti
   expect(result.claims[0]).toMatchObject({ verdict: "contradicted", evidence: [input.evidence[0]] });
 });
 
+it("does not turn replacing an item into a policy revision", () => {
+  const answer = "A damaged lamp costs 20 dollars to ship.";
+  const sources = [{ sourceId: "shipping", text: answer },
+    { sourceId: "returns", text: "Call to replace a damaged lamp." }];
+  const input: JudgeInput = { answer, coverage: "full",
+    evidence: sources.map((source) => evidenceRange(source, 0, source.text.length)) };
+  expect(summarizeJudgment(input, { claims: [{ ...first, reason: answer }] }, []).decision).toBe("accept");
+});
+
+it("does not demand a citation for a deadline that applies to a different credential", () => {
+  const answer = "An access invitation expires after 72 hours.";
+  const source = { sourceId: "security", text: answer + " An access recovery token expires after 24 hours." };
+  const input: JudgeInput = { answer, coverage: "full", evidence: [evidenceRange(source, 0, source.text.length)] };
+  expect(summarizeJudgment(input, { claims: [{ ...first, reason: answer }] }, []).decision).toBe("accept");
+});
+
 it("corrects a supported label when both the cited text and the reason explicitly deny the same claim", () => {
   const source = { sourceId: "water", page: 2, text: "The sample from yesterday cannot verify current water clarity." };
   const quote = evidenceRange(source, 0, source.text.length);
@@ -465,7 +483,7 @@ it("corrects a supported label when both the cited text and the reason explicitl
   expect(claimedSupport.claims[0]).toMatchObject({ verdict: "uncertain", status: "invalid-citation" });
 });
 
-it("keeps a finding with many valid citations when its evidence ranges are intact", () => {
+it("requests repair when the judge exceeds the citation limit", () => {
   const quote = "A completed handover requires a signed receipt.";
   const input: JudgeInput = {
     answer: quote, coverage: "retrieved",
@@ -476,6 +494,6 @@ it("keeps a finding with many valid citations when its evidence ranges are intac
   const result = summarizeJudgment(input, { claims: [{
     ...first, evidenceIds: citations, reason: quote,
   }] }, []);
-  expect(result.validation.complete).toBe(true);
-  expect(result.claims[0]).toMatchObject({ verdict: "supported", evidence: input.evidence });
+  expect(result.validation.affected).toEqual(["s1"]);
+  expect(result.claims[0]).toMatchObject({ status: "invalid-output", unresolved: true, evidence: [] });
 });

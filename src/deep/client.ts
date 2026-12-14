@@ -395,8 +395,8 @@ export class DeepSession {
       offers = await work<ReturnType<typeof rankEvidenceOffers>>({ type: "search", indexes, queries, lexicalQueries, vectors }, signal);
     }
 
-    const check = async (request: Extract<DeepRequest, { operation: "full" | "retrieved" }>, requestSignal = signal) => {
-      const checked = await post<DeepResult>(this.endpoint, request, requestSignal, this.benchmark);
+    const check = async (request: Extract<DeepRequest, { operation: "full" | "retrieved" }>) => {
+      const checked = await post<DeepResult>(this.endpoint, request, signal, this.benchmark);
       usage.push(...checked.usage);
       const coverage = request.operation === "full" && !request.partialReference ? "full" : "retrieved";
       const expected = statementIds.filter(({ id }) => !request.targets || request.targets.includes(id));
@@ -419,8 +419,6 @@ export class DeepSession {
     const needsMoreEvidence = !full && result.claims.some((claim) =>
       claim.verdict === "uncertain" && (!claim.unresolved || claim.status === "insufficient-coverage"));
     if (repair.length || needsMoreEvidence) {
-      const followUpDeadline = this.benchmark ? undefined : AbortSignal.timeout(6_000);
-      const followUpSignal = followUpDeadline ? AbortSignal.any([signal, followUpDeadline]) : signal;
       try {
         let followUp: Parameters<typeof check>[0] | undefined = repair.length ? { ...request, targets: repair, feedback: result.validation.feedback } : undefined;
         let widerEvidence = false;
@@ -443,7 +441,7 @@ export class DeepSession {
         }
         if (followUp) {
           stage?.("Double-checking findings…");
-          const second = await check(followUp, followUpSignal);
+          const second = await check(followUp);
           const attempts = [...(result.attempts ?? []), ...(second.attempts ?? [])];
           if (widerEvidence) {
             // A new source can overturn any initial finding. Use the complete
@@ -466,7 +464,7 @@ export class DeepSession {
         cancelSignal.throwIfAborted();
         if (this.benchmark) throw error;
         if (error instanceof DeepRequestError && error.usage) usage.push(error.usage);
-        const detail = followUpDeadline?.aborted || signal.aborted ? "The follow-up reached its time limit."
+        const detail = signal.aborted ? "The follow-up reached its time limit."
           : error instanceof DeepRequestError ? error.message : "The follow-up could not validate its findings.";
         followUpIssue = `${detail} Review the initial findings with their coverage limits.`;
         warnings.push(followUpIssue);

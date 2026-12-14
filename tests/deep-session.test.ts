@@ -79,6 +79,7 @@ it("prepares custom references separately and reuses their document vectors on w
 });
 
 it("repairs only missing IDs and retains initial findings", async () => {
+  const timeout = vi.spyOn(AbortSignal, "timeout");
   const text = "Annual passes cost 50 dollars. Senior passes cost 30 dollars.";
   const requests: string[][] = [];
   vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
@@ -94,7 +95,11 @@ it("repairs only missing IDs and retains initial findings", async () => {
     return Response.json(summarizeJudgment(judge, { claims }, [usage]));
   }));
   const session = new DeepSession("http://127.0.0.1:3000/api/deep");
-  const result = await session.run({ reference: text, answer: text }, { signal });
+  const result = await session.run({ reference: text, answer: text }, { signal }).finally(() => {
+    const deadlines = timeout.mock.calls.map(([ms]) => ms);
+    timeout.mockRestore();
+    expect(deadlines).toEqual([40_000]);
+  });
   expect(requests).toEqual([[], ["s2"]]);
   expect(result?.claims.map(({ reason }) => reason)).toEqual(["Annual price verified.", "Senior price verified."]);
   expect(result?.decision).toBe("accept");

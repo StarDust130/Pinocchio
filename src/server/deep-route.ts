@@ -179,7 +179,7 @@ export async function deepPost(request: Request) {
     return response({ error: "Request exceeds the size limit." }, 413);
 
   const started = performance.now();
-  const timeout = AbortSignal.timeout(hosted ? 14_000 : DEEP_LIMITS.timeoutMs);
+  const timeout = AbortSignal.timeout(DEEP_LIMITS.timeoutMs);
   const signal = AbortSignal.any([request.signal, timeout]);
   if (request.method === "PUT") {
     try { return await enroll(request,signal); } catch (error) { return denied(error); }
