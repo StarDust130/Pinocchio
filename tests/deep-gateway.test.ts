@@ -55,3 +55,11 @@ it("does not retry exhausted quota wrapped in a temporary gateway response", asy
   ).rejects.toMatchObject({ retryAfter: 1, usage: { providerRequests: 1 } });
   expect(fetch).toHaveBeenCalledOnce();
 });
+
+it("surfaces a hosted throttle immediately so callers can honor the cooldown", async () => {
+  const fetch = stubGateway(429, "Temporarily rate limited", "1");
+  await expect(judgeDeep("{}", AbortSignal.timeout(4000), undefined, true)).rejects.toMatchObject({
+    status: 429, retryAfter: 1, usage: { providerRequests: 1 },
+  });
+  expect(fetch).toHaveBeenCalledOnce();
+});
