@@ -119,6 +119,7 @@ export interface DeepResult extends ResultSummary {
   claims: DeepClaimResult[];
   decision: "accept" | "reject" | "review";
   decisionExplanation?: string;
+  followUpIssue?: string;
   coverage: "full" | "retrieved";
   extraction?: { sparsePages: number; imagePages: number };
   promptVersion: string;
