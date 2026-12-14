@@ -17,6 +17,10 @@ const SourceViewer = lazy(() =>
   })),
 );
 
+function preloadPdfReader() {
+  void import("@/lib/read-pdf").then(({ preloadPdfWorker }) => preloadPdfWorker()).catch(() => {});
+}
+
 function DocumentIcon({ format }: { format: "pdf" | "txt" | "md" }) {
   return (
     <svg
@@ -140,7 +144,10 @@ export function SourcePanel({
           type="button"
           className="outline-button upload-button"
           disabled={busy}
-          onClick={() => input.current?.click()}
+          onClick={() => {
+            if (deep) preloadPdfReader();
+            input.current?.click();
+          }}
         >
           <Upload size={16} animateOnHover animateOnTap aria-hidden="true" />{" "}
           Add files
@@ -282,6 +289,7 @@ export function SourcePanel({
                             <Menu.Item
                               disabled={busy}
                               onClick={() => {
+                                if (deep) preloadPdfReader();
                                 replacing.current = item.id;
                                 replacement.current?.click();
                               }}
