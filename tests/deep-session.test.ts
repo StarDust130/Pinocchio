@@ -75,7 +75,7 @@ it("prepares custom references separately and reuses their document vectors on w
     expect(result?.claims[0].verdict).toBe("supported");
     expect(result?.decision).toBe("review");
   }
-  expect(operations.slice(batches)).toEqual(["query embedding", "judge", "query embedding", "judge"]);
+  expect(operations.slice(batches)).toEqual(["query embedding", "judge", "judge"]);
 });
 
 it("repairs only missing IDs and retains initial findings", async () => {
@@ -168,4 +168,61 @@ it("resumes only unfinished document batches and keeps fallback explicit", async
   expect(requests[2]).toBe(requests[1]);
   expect(requests.slice(2)).not.toContain(requests[0]);
   expect(session.documentStatus("guide")).toBe("Hybrid ready");
+});
+
+it("keeps the first validated findings when optional repair runs out of time", async () => {
+  const text = "Annual passes cost 50 dollars. Senior passes cost 30 dollars.";
+  const requests: string[][] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+    const data = JSON.parse(String(init.body)) as DeepRequest;
+    if (data.operation !== "full") throw new Error("Expected full reference");
+    requests.push(data.targets ?? []);
+    if (data.targets) {
+      const signal = init.signal as AbortSignal;
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    }
+    const judge: JudgeInput = {
+      answer: data.answer, coverage: "full",
+      evidence: [evidenceRange(data.sources[0], 0, text.length)],
+    };
+    return Response.json(summarizeJudgment(judge, {
+      claims: [{ id: "s1", verdict: "supported", evidenceIds: ["e1"], reason: "Annual price verified." }],
+    }, [usage]));
+  }));
+  const timeout = AbortSignal.timeout;
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms >= 40_000 ? 500 : 40));
+  try {
+    const session = new DeepSession("http://127.0.0.1:3000/api/deep");
+    const result = await session.run({ reference: text, answer: text }, { signal });
+    expect(requests).toEqual([[], ["s2"]]);
+    expect(result).toMatchObject({
+      decision: "review", validation: { complete: false },
+      claims: [{ verdict: "supported" }, { verdict: "uncertain" }],
+    });
+    expect(result?.warnings.join(" ")).toMatch(/follow-up.*time/i);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
+it("embeds identical page text once while preserving every original page", async () => {
+  const sources = Array.from({ length: 49 }, (_, i) => ({
+    sourceId: "guide", page: i + 1,
+    text: "Permits require a signature. ".repeat(28),
+  }));
+  const uploaded: string[][] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+    const data = JSON.parse(String(init.body)) as DeepRequest;
+    if (data.operation !== "embed") throw new Error("Expected index preparation");
+    uploaded.push(data.values);
+    return Response.json({ embeddings: data.values.map(() => [1, ...Array(EMBEDDING_DIMENSIONS - 1).fill(0)]), usage });
+  }));
+  const session = new DeepSession("http://127.0.0.1:3000/api/deep");
+  await session.run({ sources, answer: "" }, { signal, prepareOnly: true });
+  expect(uploaded.map((batch) => batch.length)).toEqual([1]);
+  const prepared = await session.prepare(sources, signal, false);
+  expect(prepared.index.chunks.map(({ evidence }) => evidence.page)).toEqual(sources.map(({ page }) => page));
+  expect(prepared.index.vectors?.length).toBe(sources.length * EMBEDDING_DIMENSIONS);
 });
