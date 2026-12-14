@@ -24,6 +24,7 @@ export const DEEP_LIMITS = {
   timeoutMs: 25_000,
 } as const;
 
+export const EMBEDDING_BINARY_TYPE = "application/vnd.pinocchio.embeddings+f32";
 export const EMBEDDING_PROVIDER = "cloudflare";
 export const EMBEDDING_MODEL = "@cf/google/embeddinggemma-2";
 export const EMBEDDING_DIMENSIONS = 768;
