@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="public/mascot/static/welcome.svg" alt="Pinocchio mascot" width="88" />
+  <img src="public/mascot/welcome.svg" alt="Pinocchio mascot" width="88" />
   <h1>Pinocchio.</h1>
   <p><b>Trust, but verify.</b> 🔎</p>
   <p>Check AI answers against your documents. See the claims, verdicts and evidence.</p>
@@ -62,10 +62,10 @@ An interactive product guide explaining the engines, verdicts, examples, evidenc
 <div align="center">
   <table>
     <tr>
-      <td align="center" width="25%"><img src="public/mascot/static/verified.svg" width="80" alt="Verified puppet" /><br /><b>Supported</b><br /><sub>The evidence establishes the claim.</sub></td>
-      <td align="center" width="25%"><img src="public/mascot/static/contradiction.svg" width="80" alt="Contradicted puppet" /><br /><b>Contradicted</b><br /><sub>The evidence conflicts with the claim.</sub></td>
-      <td align="center" width="25%"><img src="public/mascot/static/missing-proof.svg" width="80" alt="Missing proof puppet" /><br /><b>Unsupported</b><br /><sub>Required support is absent within the checked scope.</sub></td>
-      <td align="center" width="25%"><img src="public/mascot/static/uncertain.svg" width="80" alt="Uncertain puppet" /><br /><b>Uncertain</b><br /><sub>Evidence, context or verification is inconclusive.</sub></td>
+      <td align="center" width="25%"><img src="public/mascot/verified.svg" width="80" alt="Verified puppet" /><br /><b>Supported</b><br /><sub>The evidence establishes the claim.</sub></td>
+      <td align="center" width="25%"><img src="public/mascot/contradiction.svg" width="80" alt="Contradicted puppet" /><br /><b>Contradicted</b><br /><sub>The evidence conflicts with the claim.</sub></td>
+      <td align="center" width="25%"><img src="public/mascot/missing-proof.svg" width="80" alt="Missing proof puppet" /><br /><b>Unsupported</b><br /><sub>Required support is absent within the checked scope.</sub></td>
+      <td align="center" width="25%"><img src="public/mascot/uncertain.svg" width="80" alt="Uncertain puppet" /><br /><b>Uncertain</b><br /><sub>Evidence, context or verification is inconclusive.</sub></td>
     </tr>
   </table>
 </div>
