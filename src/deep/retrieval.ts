@@ -224,6 +224,11 @@ export function normalizedVectors(vectors: number[][], expected: number) {
 }
 
 export function rankEvidence(indexes: PreparedIndex[], queries: string[], vectors?: Float32Array, expanded = false, lexicalQueries: string[] = []): Evidence[] {
+  const offers = rankEvidenceOffers(indexes, queries, vectors, lexicalQueries);
+  return expanded ? offers.expanded : offers.initial;
+}
+
+export function rankEvidenceOffers(indexes: PreparedIndex[], queries: string[], vectors?: Float32Array, lexicalQueries: string[] = []) {
   const entries = indexes.flatMap(({ chunks, vectors }) => chunks.map((chunk, i) => ({
     ...chunk, vector: vectors?.subarray(i * EMBEDDING_DIMENSIONS, (i + 1) * EMBEDDING_DIMENSIONS),
   })));
@@ -328,9 +333,8 @@ export function rankEvidence(indexes: PreparedIndex[], queries: string[], vector
     }
   }
   select(10, 0);
-  if (expanded) {
-    budget = DEEP_LIMITS.evidenceBytes;
-    select(18, 1);
-  }
-  return [...seen.values()];
+  const initial = [...seen.values()];
+  budget = DEEP_LIMITS.evidenceBytes;
+  select(18, 1);
+  return { initial, expanded: [...seen.values()] };
 }
