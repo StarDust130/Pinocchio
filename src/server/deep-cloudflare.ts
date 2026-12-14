@@ -24,7 +24,7 @@ const messages = {
 } as const;
 
 export class CloudflareFailure extends Error {
-  constructor(readonly kind: keyof typeof messages, readonly status: number, readonly usage: DeepUsage, readonly retryAfter?: number) {
+  constructor(readonly kind: keyof typeof messages, readonly status: number, readonly usage: DeepUsage, readonly retryAfter?: number, readonly providerId?: string | null) {
     super(messages[kind]);
   }
 }
@@ -46,7 +46,7 @@ function nonnegative(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-export async function embedCloudflare(values: string[], signal: AbortSignal, reserve?: () => void) {
+export async function embedCloudflare(values: string[], signal: AbortSignal, reserve?: () => void, hosted = false) {
   const started = performance.now();
   let calls = 0;
   let retryMs = 0;
@@ -87,7 +87,7 @@ export async function embedCloudflare(values: string[], signal: AbortSignal, res
                 !vector.every((value) => typeof value === "number" && Number.isFinite(value)) ||
                 Math.abs(Math.hypot(...vector) - 1) > 0.001;
             })) throw new CloudflareFailure("malformed", 502, usage(result?.usage));
-        return { embeddings: data.map(({ embedding }) => embedding), usage: usage(result.usage) };
+        return { embeddings: data.map(({ embedding }) => embedding), usage: usage(result.usage), providerId: response.headers.get("cf-ray") };
       }
       const status = response.status;
       const codes = Array.isArray(body?.errors) ? body.errors.map((error) => error?.code) : [];
@@ -97,13 +97,13 @@ export async function embedCloudflare(values: string[], signal: AbortSignal, res
         : status === 408 || status === 504 ? "timeout"
         : status >= 500 ? "temporary"
         : response.ok ? "malformed" : "rejected";
-      failure = new CloudflareFailure(kind, response.ok ? 502 : status, usage(), retrySeconds(response.headers.get("Retry-After")));
+      failure = new CloudflareFailure(kind, response.ok ? 502 : status, usage(), retrySeconds(response.headers.get("Retry-After")), response.headers.get("cf-ray"));
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof CloudflareFailure) throw error;
       failure = new CloudflareFailure(timeout.aborted ? "timeout" : "temporary", timeout.aborted ? 504 : 502, usage());
     }
-    if (attempt >= 2 || (failure.kind === "rate" && failure.retryAfter === undefined) ||
+    if ((hosted && (attempt >= 1 || failure.kind !== "temporary")) || attempt >= 2 || (failure.kind === "rate" && failure.retryAfter === undefined) ||
         !["rate", "temporary", "timeout"].includes(failure.kind) || (failure.retryAfter ?? 0) > 4) throw failure;
     const waitMs = Math.max((failure.retryAfter ?? 0) * 1_000, 300 * 2 ** attempt + Math.random() * 200);
     retryMs += waitMs;
