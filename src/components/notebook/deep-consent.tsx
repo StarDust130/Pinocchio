@@ -88,6 +88,36 @@ export function DeepConsent({
   );
 }
 
+export function DeepLimitDialog({ resetAt, onClose }: { resetAt: Date; onClose: () => void }) {
+  const localReset = new Intl.DateTimeFormat(undefined, {
+    weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+  }).format(resetAt);
+
+  return (
+    <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="semantic-backdrop" />
+        <Dialog.Popup className="semantic-dialog deep-onboarding">
+          <div className="deep-dialog-intro">
+            <Dialog.Title>Deep is taking a little break</Dialog.Title>
+            <Investigator>
+              <Mascot state="welcome" scale={0.34} />
+            </Investigator>
+          </div>
+          <Dialog.Description>
+            This browser has used all three Deep checks.
+            Try again on <strong>{localReset}</strong> (your local time).
+            Quick and Semantic are still available.
+          </Dialog.Description>
+          <div className="semantic-dialog-actions">
+            <Dialog.Close type="button" className="primary-button">Got it</Dialog.Close>
+          </div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
 export function DeepSettings({
   persistent,
   allowed,

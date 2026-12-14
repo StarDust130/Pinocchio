@@ -52,7 +52,7 @@ import {
 import { Investigator, Mascot, mascotState, noseScale } from "./mascot";
 import { claimExcerpts, evidenceKind, orderClaims } from "./result-view";
 import { SemanticConsent } from "./semantic-consent";
-import { DeepConsent, DeepSettings } from "./deep-consent";
+import { DeepConsent, DeepLimitDialog, DeepSettings } from "./deep-consent";
 import type { ExpectedOutcome } from "./example-outcomes";
 import { ExampleLibrary, selectedExampleTitle } from "./example-library";
 import { SourcePanel, type SourceAddress } from "./source-panel";
@@ -242,6 +242,7 @@ export function Workspace({
   >();
   const deepSeed = useRef<AbortController | true | null>(null);
   const [cloudAllowed, setCloudAllowed] = useState(false);
+  const [deepResetAt, setDeepResetAt] = useState<Date>();
   const [hostedDeep, setHostedDeep] = useState(false);
   const [deepState, setDeepState] = useState<DeepAvailability>("checking");
   const [deepLocalUrl, setDeepLocalUrl] = useState<string>();
@@ -811,9 +812,11 @@ export function Workspace({
         } catch {
           // Sandboxed frames and blocked site data can reject the property.
         }
-        const daily = recordHostedEvaluation(browserStorage);
+        const now = new Date();
+        const daily = recordHostedEvaluation(browserStorage, now.toISOString().slice(0, 10));
         if (daily === "limit") {
-          update({ notice: "This browser has reached its three Deep evaluation attempts for today. Try again tomorrow (UTC)." });
+          now.setUTCHours(24, 0, 0, 0);
+          setDeepResetAt(now);
           return;
         }
         if (daily === "storage") {
@@ -1154,6 +1157,10 @@ export function Workspace({
           )}
         </div>
       </div>
+
+      {deepResetAt && (
+        <DeepLimitDialog resetAt={deepResetAt} onClose={() => setDeepResetAt(undefined)} />
+      )}
 
       {mode === "deep" && deepConsent && (
         <DeepConsent

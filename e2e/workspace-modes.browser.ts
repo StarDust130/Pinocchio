@@ -132,11 +132,19 @@ test("limits hosted Deep evaluations in browser storage", async ({ page }) => {
     localStorage.setItem(key, JSON.stringify({ ...saved, count: 3 }));
   });
   await page.getByRole("button", { name: "Check claims" }).click();
-  await expect(
-    page.getByText(
-      "This browser has reached its three Deep evaluation attempts for today. Try again tomorrow (UTC).",
-    ),
-  ).toBeVisible();
+  const limit = page.getByRole("dialog", { name: "Deep is taking a little break" });
+  await expect(limit).toBeVisible();
+  const reset = await page.evaluate(() => {
+    const next = new Date();
+    next.setUTCHours(24, 0, 0, 0);
+    return new Intl.DateTimeFormat(undefined, {
+      weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+    }).format(next);
+  });
+  await expect(limit).toContainText(reset);
+  await expect(limit.locator(".mascot")).toBeVisible();
+  await limit.getByRole("button", { name: "Got it" }).click();
+  await expect(limit).toHaveCount(0);
   expect(posts).toBe(1);
 });
 
