@@ -1,10 +1,11 @@
-import { byteLength, DEEP_LIMITS, deepRequestSchema, passageId } from "../deep/contracts.ts";
-import { judgmentFits, judgmentRequest, serializeJudgment, statements, summarizeJudgment } from "../deep/judge.ts";
-import { prepareChunks } from "../deep/retrieval.ts";
+import { byteLength, DEEP_LIMITS, EMBEDDING_BINARY_TYPE, deepRequestSchema, passageId } from "../deep/contracts.ts";
+import { judgmentFits, judgmentRequest, statements, summarizeJudgment } from "../deep/judge.ts";
+import { normalizedVectors, prepareChunks } from "../deep/retrieval.ts";
 import { GatewayFailure, gatewayConfigured, judgeDeep } from "./deep-gateway.ts";
 import { CloudflareFailure, cloudflareConfigured, embedCloudflare } from "./deep-cloudflare.ts";
 
 import { createHash } from "node:crypto";
+import type { DeepUsage } from "../engine/types";
 import { z } from "zod";
 import { deepBudget } from "../benchmark/budget";
 import { cases, fingerprint } from "../benchmark/data";
@@ -13,6 +14,7 @@ import { benchmarkLedger, BudgetError } from "./benchmark-ledger";
 let active = 0;
 let owner: string | null = null;
 const ledger = benchmarkLedger();
+const cooldown = { cloudflare: 0, gateway: 0 };
 const budgets = {
   cloudflare: { recent: [] as number[], total: 0, cap: 112, perMinute: 32 },
   gateway: { recent: [] as number[], total: 0, cap: 48, perMinute: 16 },
@@ -105,6 +107,11 @@ function providerLimit(provider: keyof typeof budgets) {
   const name = provider === "gateway" ? "Gateway" : "Cloudflare";
   if (total >= cap) return { error: `Deep’s per-process spending guard reached its ${name} request limit. Check provider usage before restarting.` };
   const now = Date.now();
+  if (cooldown[provider] > now) return {
+    error: `${name} asked Deep to wait before sending more requests.`,
+    upstream: true,
+    retryAfter: Math.ceil((cooldown[provider] - now) / 1000),
+  };
   while (recent.length && now - recent[0] >= 60_000) recent.shift();
   if (recent.length >= perMinute) return {
     error: `Deep reached its per-process ${name} request limit. Wait and retry.`,
@@ -171,7 +178,8 @@ export async function deepPost(request: Request) {
   if (Number(request.headers.get("content-length")) > DEEP_LIMITS.bodyBytes)
     return response({ error: "Request exceeds the size limit." }, 413);
 
-  const timeout = AbortSignal.timeout(DEEP_LIMITS.timeoutMs);
+  const started = performance.now();
+  const timeout = AbortSignal.timeout(hosted ? 14_000 : DEEP_LIMITS.timeoutMs);
   const signal = AbortSignal.any([request.signal, timeout]);
   if (request.method === "PUT") {
     try { return await enroll(request,signal); } catch (error) { return denied(error); }
@@ -189,7 +197,21 @@ export async function deepPost(request: Request) {
   active++;
   let attempts = 0;
   let service: keyof typeof budgets = "gateway";
-  const attemptedUsage = () => attempts ? {provider:service,providerRequests:attempts,model:"unknown",costUsd:null,inputTokens:null,outputTokens:null,durationMs:0} : undefined;
+  let operation: "index" | "query" | "full" | "retrieved" | "request" = "request";
+  function finish(body: unknown, status: number, usage?: DeepUsage, retryAfter?: number, code?: string, providerId?: unknown) {
+    const result = body instanceof Response ? body : response(body, status, retryAfter);
+    if (!hosted) return result;
+    const durationMs = Math.round(performance.now() - started);
+    result.headers.set("Server-Timing", `deep;dur=${durationMs}${usage ? `, ${service};dur=${Math.round(usage.durationMs)}` : ""}`);
+    console.info("deep.request", {
+      operation, status, durationMs, code, attempts, retryAfter,
+      provider: attempts ? service : undefined, providerMs: usage?.durationMs, retryMs: usage?.retryMs,
+      requestId: request.headers.get("x-vercel-id") ?? undefined,
+      providerId: typeof providerId === "string" && /^[a-zA-Z0-9_-]{1,128}$/u.test(providerId) ? providerId : undefined,
+    });
+    return result;
+  }
+  const attemptedUsage = () => attempts ? {provider:service,providerRequests:attempts,model:"unknown",costUsd:null,inputTokens:null,outputTokens:null,durationMs:performance.now() - started} : undefined;
   try {
     let input;
     try {
@@ -201,6 +223,9 @@ export async function deepPost(request: Request) {
     }
     if (!input.success) return response({ error: "Invalid Deep input or missing cloud consent." }, 400);
     const data = input.data;
+    operation = data.operation === "embed" ?
+      data.values.every((value) => value.startsWith("task: search result | query: ")) ? "query" : "index" :
+      data.operation;
     if (id) {
       const allowed = ledger.selection(id);
       const selected = cases.filter(item => allowed.caseIds.includes(item.id));
@@ -231,7 +256,19 @@ export async function deepPost(request: Request) {
     if (data.operation === "embed") {
       if (data.values.some((value) => !value.trim() || byteLength(value) > DEEP_LIMITS.embeddingBytes))
         return response({ error: "One or more embedding inputs exceed the supported size." }, 400);
-      return response(await embedCloudflare(data.values, signal, () => reserve("cloudflare")));
+      const { providerId, ...result } = await embedCloudflare(data.values, signal, () => reserve("cloudflare"), hosted);
+      if (request.headers.get("accept") === EMBEDDING_BINARY_TYPE) {
+        const vectors = normalizedVectors(result.embeddings, data.values.length);
+        const bytes = new ArrayBuffer(vectors.length * 4);
+        const view = new DataView(bytes);
+        vectors.forEach((value, i) => view.setFloat32(i * 4, value, true));
+        const packed = new Response(bytes, { headers: {
+          "Content-Type": EMBEDDING_BINARY_TYPE, "Cache-Control": "no-store",
+          "X-Deep-Usage": JSON.stringify(result.usage),
+        } });
+        return finish(packed, 200, result.usage, undefined, undefined, providerId);
+      }
+      return finish(result, 200, result.usage, undefined, undefined, providerId);
     }
     if (!gatewayConfigured()) return response({ error: "Set the server-side Gateway key and allowlisted judge model." }, 503);
     const requested = statements(data.answer, data.atomic);
@@ -270,37 +307,70 @@ export async function deepPost(request: Request) {
       answer: data.answer, atomic: data.atomic, evidence, targets: data.targets, feedback: data.feedback,
       coverage: data.operation === "full" && !data.partialReference ? "full" as const : "retrieved" as const,
     };
+    const prepared = judgmentRequest(judgeInput);
     if (!requested.length || !evidence.length) {
-      const claims = judgmentRequest(judgeInput).requested.map(({ id }) =>
+      const claims = prepared.requested.map(({ id }) =>
         ({ id, verdict: "unsupported", evidenceIds: [], reason: "The search found no evidence for this statement." }));
-      return response(summarizeJudgment(judgeInput, { claims }, []));
+      return response(summarizeJudgment(judgeInput, { claims }, [], prepared));
     }
-    const prompt = serializeJudgment(judgeInput);
+    const prompt = JSON.stringify(prepared.prompt);
     if (!judgmentFits(prompt))
       return response({ error: "The serialized evidence exceeds Deep’s prompt budget. Shorten the reference." }, 400);
-    const { output, usage } = await judgeDeep(prompt, signal, () => reserve("gateway"));
-    return response(summarizeJudgment(judgeInput, output, [usage]));
+    const { output, usage, providerId } = await judgeDeep(prompt, signal, () => reserve("gateway"), hosted);
+    return finish(summarizeJudgment(judgeInput, output, [usage], prepared), 200, usage, undefined, undefined, providerId);
   } catch (error) {
     if (error instanceof BudgetError) return denied(error,attemptedUsage());
     if (!hosted && (error instanceof CloudflareFailure || error instanceof GatewayFailure) && error.retryAfter) {
       try { ledger.defer(error.retryAfter); } catch { return denied(undefined,attemptedUsage()); }
     }
-    if (signal.aborted) return response({ usage:attemptedUsage(), error: timeout.aborted ? "Deep timed out. Try a smaller evaluation." : "Deep was cancelled." }, timeout.aborted ? 504 : 499);
-    if (error instanceof LocalLimit) return response({ error: error.message, code: "local-throttle", usage:attemptedUsage() }, 429, error.limit.retryAfter);
+    if (signal.aborted) {
+      const failure = error instanceof GatewayFailure || error instanceof CloudflareFailure ? error : undefined;
+      const usage = failure?.usage ?? attemptedUsage();
+      const cancelled = request.signal.aborted;
+      const code = cancelled ? "cancelled" : operation === "index" || operation === "query" ? "cloudflare-timeout" : operation === "request" ? "request-timeout" : "gateway-timeout";
+      const message = cancelled ? "Deep was cancelled."
+        : operation === "index" ? "Cloudflare took too long to prepare this batch. Retry to resume the index."
+        : operation === "query" ? "Cloudflare took too long to find evidence. Retry or choose keyword search."
+        : operation === "request" ? "The Deep request did not arrive in time. Check your connection and retry."
+        : "Vercel AI Gateway took too long to check the claims. Retry the evaluation.";
+      return finish({ usage, error: message, code }, cancelled ? 499 : 504, usage, undefined, code, failure?.providerId);
+    }
+    if (error instanceof LocalLimit) {
+      const usage = attemptedUsage();
+      const code = "upstream" in error.limit && (operation === "index" || operation === "query") ? "cloudflare-rate" : "local-throttle";
+      return finish({ error: error.message, code, usage }, 429, usage, error.limit.retryAfter, code);
+    }
+    const retryAfter = error instanceof CloudflareFailure || error instanceof GatewayFailure
+      ? error.retryAfter ?? (hosted && (error instanceof CloudflareFailure ? error.kind === "rate" : error.status === 429) ? 10 : undefined)
+      : undefined;
+    if (hosted && retryAfter && (error instanceof CloudflareFailure || error instanceof GatewayFailure)) {
+      const provider = error instanceof CloudflareFailure ? "cloudflare" : "gateway";
+      cooldown[provider] = Math.max(cooldown[provider], Date.now() + retryAfter * 1000);
+    }
     if (error instanceof CloudflareFailure) {
       const status = error.kind === "quota" || error.kind === "rate" ? 429 :
         error.kind === "configuration" || error.kind === "authentication" ? 503 :
         error.kind === "timeout" ? 504 : error.status === 400 ? 400 : 502;
-      return response({ error: error.message, code: `cloudflare-${error.kind}`, provider: "cloudflare",
-        upstreamStatus: error.status, usage: error.usage }, status, error.retryAfter);
+      const code = `cloudflare-${error.kind}`;
+      const message = operation === "query" && error.kind === "timeout"
+        ? "Cloudflare took too long to find evidence. Retry or choose keyword search." : error.message;
+      return finish({ error: message, code, provider: "cloudflare", upstreamStatus: error.status, usage: error.usage },
+        status, error.usage, retryAfter, code, error.providerId);
     }
     if (error instanceof GatewayFailure) {
-      const message = error.status === 429 ? "Gateway rate limit reached. Try again later."
+      const timedOut = error.status === 408 || error.status === 504;
+      const message = timedOut ? "Vercel AI Gateway timed out while checking claims. Retry the evaluation."
+        : error.status === 429 ? "Gateway is rate limited. Wait and try again."
         : error.status === 402 ? "The Gateway spending limit or credit balance blocked this request."
-        : error.status === 401 ? "Vercel AI Gateway rejected the API key (401). Check the key in .env.local and restart the server."
+        : error.status === 401 ? hosted
+          ? "Vercel AI Gateway rejected the server credentials. Try again later or switch to Quick or Semantic."
+          : "Vercel AI Gateway rejected the API key (401). Check the key in .env.local and restart the server."
         : error.status === 403 ? `Vercel AI Gateway refused access to ${error.usage.model} (403). Check your Gateway team’s model access and available credits.`
         : "Gateway could not complete the request. Try again later.";
-      return response({ error: message, code: "gateway-" + error.status, usage: error.usage, gatewayStatus: error.status, provider: "gateway", ...(process.env.NODE_ENV === "development" ? { diagnostic: developmentDiagnostic(error) } : {}) }, error.status === 429 ? 429 : 502, error.retryAfter);
+      const code = timedOut ? "gateway-timeout" : "gateway-" + error.status;
+      return finish({ error: message, code, usage: error.usage, gatewayStatus: error.status, provider: "gateway",
+        ...(process.env.NODE_ENV === "development" ? { diagnostic: developmentDiagnostic(error) } : {}) },
+        timedOut ? 504 : error.status === 429 ? 429 : 502, error.usage, retryAfter, code, error.providerId);
     }
     return response({ error: "Deep could not validate the evaluation. Try a shorter answer." }, 422);
   } finally {
