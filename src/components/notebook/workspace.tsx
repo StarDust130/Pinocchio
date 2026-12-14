@@ -706,27 +706,20 @@ export function Workspace({
       const { loadExample, loadChallenges } =
         await import("@/deep/load-example");
       request.signal.throwIfAborted();
+      const [loaded, prepared, starterChoices] = await Promise.all([
+        Promise.all(needed.map((example) => loadExample(example, request.signal))),
+        session(),
+        collection ? loadChallenges(collection, request.signal) : undefined,
+      ]);
       if (collection) {
-        // The starter uses one handbook. Cross-document challenges stay in the library.
-        const choices = (
-          await loadChallenges(collection, request.signal)
-        ).filter(
-          ({ documentIds }) =>
-            documentIds.length === 1 && documentIds[0] === collection.id,
-        );
+        const choices = starterChoices?.filter(
+          ({ documentIds }) => documentIds.length === 1 && documentIds[0] === collection.id,
+        ) ?? [];
         item = choices[Math.floor(Math.random() * choices.length)];
         if (!item)
-          throw new Error(
-            "No starter challenge is available. Choose an example from the library.",
-          );
+          throw new Error("No starter challenge is available. Choose an example from the library.");
       }
       if (!item) return;
-      const [loaded, prepared] = await Promise.all([
-        Promise.all(
-          needed.map((example) => loadExample(example, request.signal)),
-        ),
-        session(),
-      ]);
       if (operation.current !== request) return;
       const added = loaded.map(({ document }) => document);
       const nextDocuments = [...existing, ...added];
