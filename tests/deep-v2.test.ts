@@ -483,7 +483,7 @@ it("corrects a supported label when both the cited text and the reason explicitl
   expect(claimedSupport.claims[0]).toMatchObject({ verdict: "uncertain", status: "invalid-citation" });
 });
 
-it("requests repair when the judge exceeds the citation limit", () => {
+it("keeps one exact citation when the judge repeats the same complete proof across pages", () => {
   const quote = "A completed handover requires a signed receipt.";
   const input: JudgeInput = {
     answer: quote, coverage: "retrieved",
@@ -493,6 +493,22 @@ it("requests repair when the judge exceeds the citation limit", () => {
   const citations = input.evidence.map((_, index) => `e${index + 1}`);
   const result = summarizeJudgment(input, { claims: [{
     ...first, evidenceIds: citations, reason: quote,
+  }] }, []);
+  expect(result.validation.complete).toBe(true);
+  expect(result.claims[0]).toMatchObject({ verdict: "supported", evidence: [input.evidence[0]] });
+});
+
+it("requests repair for too many distinct citations", () => {
+  const answer = "A completed handover requires a signed receipt.";
+  const input: JudgeInput = {
+    answer, coverage: "retrieved",
+    evidence: Array.from({ length: 13 }, (_, i) => {
+      const text = `Section ${i + 1} requires a signed receipt for a completed handover.`;
+      return evidenceRange({ sourceId: "guide", page: i + 1, text }, 0, text.length);
+    }),
+  };
+  const result = summarizeJudgment(input, { claims: [{
+    ...first, evidenceIds: input.evidence.map((_, i) => `e${i + 1}`), reason: answer,
   }] }, []);
   expect(result.validation.affected).toEqual(["s1"]);
   expect(result.claims[0]).toMatchObject({ status: "invalid-output", unresolved: true, evidence: [] });
