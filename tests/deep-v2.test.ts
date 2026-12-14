@@ -430,3 +430,52 @@ it("does not count an unrelated sentence next to an amendment as addressing the 
   }] };
   expect(summarizeJudgment(input, output, []).validation.feedback?.s1).toContain("policy changes");
 });
+
+it("does not require repair for a revision that shares only generic event and timing terms", () => {
+  const sources = [
+    { sourceId: "manual", page: 2, text: "A previous audit report cannot establish the current water quality." },
+    { sourceId: "manual", page: 27, text: "This amendment supersedes the prior checklist for audit scheduling. Use the current form for a new audit. The previous audit can use the original form." },
+  ];
+  const input: JudgeInput = {
+    answer: "A previous audit report establishes current water quality.",
+    coverage: "retrieved",
+    evidence: sources.map((source) => evidenceRange(source, 0, source.text.length)),
+  };
+  const result = summarizeJudgment(input, { claims: [{
+    ...first, verdict: "contradicted", reason: "Historical reports cannot establish current water quality.",
+  }] }, []);
+  expect(result.validation.affected).toEqual([]);
+  expect(result.claims[0]).toMatchObject({ verdict: "contradicted", evidence: [input.evidence[0]] });
+});
+
+it("corrects a supported label when both the cited text and the reason explicitly deny the same claim", () => {
+  const source = { sourceId: "water", page: 2, text: "The sample from yesterday cannot verify current water clarity." };
+  const quote = evidenceRange(source, 0, source.text.length);
+  const input: JudgeInput = {
+    answer: "The sample from yesterday verifies current water clarity.",
+    coverage: "retrieved", evidence: [quote],
+  };
+  const result = summarizeJudgment(input, { claims: [{
+    ...first, reason: "A sample from yesterday cannot verify current water clarity, according to the procedure.",
+  }] }, []);
+  expect(result.claims[0]).toMatchObject({ verdict: "contradicted", evidence: [quote] });
+  const claimedSupport = summarizeJudgment(input, { claims: [{
+    ...first, reason: "This sample establishes current water clarity.",
+  }] }, []);
+  expect(claimedSupport.claims[0]).toMatchObject({ verdict: "uncertain", status: "invalid-citation" });
+});
+
+it("keeps a finding with many valid citations when its evidence ranges are intact", () => {
+  const quote = "A completed handover requires a signed receipt.";
+  const input: JudgeInput = {
+    answer: quote, coverage: "retrieved",
+    evidence: Array.from({ length: 13 }, (_, index) =>
+      evidenceRange({ sourceId: "guide", page: index + 1, text: quote }, 0, quote.length)),
+  };
+  const citations = input.evidence.map((_, index) => `e${index + 1}`);
+  const result = summarizeJudgment(input, { claims: [{
+    ...first, evidenceIds: citations, reason: quote,
+  }] }, []);
+  expect(result.validation.complete).toBe(true);
+  expect(result.claims[0]).toMatchObject({ verdict: "supported", evidence: input.evidence });
+});
