@@ -7,6 +7,16 @@ export function configurePdfWorker() {
   ).toString();
 }
 
+export function preloadPdfWorker() {
+  configurePdfWorker();
+  const href = GlobalWorkerOptions.workerSrc;
+  if (document.head.querySelector(`link[rel="modulepreload"][href="${href}"]`)) return;
+  const preload = document.createElement("link");
+  preload.rel = "modulepreload";
+  preload.href = href;
+  document.head.append(preload);
+}
+
 type PdfLimits = { referenceLimit: number; pageLimit: number; filePageLimit: number; allowMissingPages?: boolean; inspectImages?: boolean };
 
 export function readPdf(
